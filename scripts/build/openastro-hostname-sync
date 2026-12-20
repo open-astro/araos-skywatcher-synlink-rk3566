@@ -16,7 +16,9 @@ NAME=$(hostname)
 [ -n "$NAME" ] || exit 0
 
 if grep -q '^127\.0\.1\.1[[:space:]]' /etc/hosts; then
-    sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1\t$NAME/" /etc/hosts
+    # Escape the sed replacement's special characters (\, / and &).
+    ESC=$(printf '%s' "$NAME" | sed 's/[\/&]/\\&/g')
+    sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1\t$ESC/" /etc/hosts
 else
     printf '127.0.1.1\t%s\n' "$NAME" >> /etc/hosts
 fi

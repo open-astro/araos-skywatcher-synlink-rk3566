@@ -144,8 +144,10 @@ VM_HINT="If this is a VM, the SynLink may have connected to the HOST instead:
 
 maskrom_present() { "$TOOL" ld 2>/dev/null | grep -q Maskrom; }
 
-# Prints the /dev node of the SynLink's UMS disk (USB 2207:0010), or nothing.
-ums_disk() {
+# Prints the /dev node of every USB disk with Rockchip's UMS ID (2207:0010),
+# one per line. That ID is Rockchip's generic one, not the SynLink's own, so
+# enter_ums refuses to pick when there is more than one.
+ums_disks() {
     local b p
     for b in /sys/block/sd*; do
         [ -e "$b/device" ] || continue
@@ -154,10 +156,18 @@ ums_disk() {
         [ -f "$p/idVendor" ] || continue
         if [ "$(cat "$p/idVendor")" = 2207 ] && [ "$(cat "$p/idProduct")" = 0010 ] \
             && [ "$(cat "$b/size")" -gt 0 ]; then
-            echo "/dev/$(basename "$b")"; return 0
+            echo "/dev/$(basename "$b")"
         fi
     done
-    return 1
+}
+ums_disk() { local d; d="$(ums_disks | head -n 1)"; [ -n "$d" ] && echo "$d"; }
+
+# Dies unless exactly one Rockchip UMS disk is attached.
+only_one_ums_disk() {
+    local all n
+    all="$(ums_disks)"; n="$(printf '%s\n' "$all" | grep -c .)"
+    [ "$n" -le 1 ] || die "$n Rockchip USB disks are attached ($(echo $all)).
+    Connect only the SynLink and run this again; nothing was written."
 }
 
 ums_disk_present() { ums_disk >/dev/null; }
@@ -205,6 +215,7 @@ enter_ums() {
         return 0
     fi
     if UMS_DEV="$(ums_disk)"; then
+        only_one_ums_disk
         ok "SynLink already in USB disk (UMS) mode: $UMS_DEV"
         return 0
     fi
@@ -221,8 +232,9 @@ enter_ums() {
     "$TOOL" db "$UMS_LOADER" >/dev/null 2>&1 || true
     info "loader sent; waiting for the USB disk (about 10 s)..."
     wait_until "the SynLink USB disk (2207:0010)" ums_disk_present
-    UMS_DEV="$(ums_disk)"
     udevadm settle 2>/dev/null || true
+    only_one_ums_disk
+    UMS_DEV="$(ums_disk)"
     sleep 2
     ok "USB disk: $UMS_DEV ($(( $(blockdev --getsz "$UMS_DEV") / 2048 )) MiB)"
 }
@@ -234,7 +246,18 @@ part() { case "$1" in *[0-9]) echo "${1}p$2" ;; *) echo "$1$2" ;; esac; }
 check_layout() {
     local dev="$1" n=0 name start size real_name real_start real_size p
     [ -b "$dev" ] || die "$dev is not a block device"
-    blockdev --rereadpt "$dev" 2>/dev/null || true
+    udevadm settle 2>/dev/null || true
+    # A desktop may auto-mount the SynLink's partitions the moment the disk
+    # appears. Nothing may be mounted while we read or write the raw disk,
+    # and the kernel can only re-read the partition table when none is.
+    local m
+    while read -r p m; do
+        [ -n "$m" ] || continue
+        info "unmounting $p ($m)"
+        umount "$p" || die "could not unmount $p ($m). Unmount it and run this again; nothing was written."
+    done < <(lsblk -nrpo NAME,MOUNTPOINT "$dev" | tail -n +2)
+    blockdev --rereadpt "$dev" \
+        || die "could not re-read the partition table of $dev (is something still using it?); nothing was written."
     udevadm settle 2>/dev/null || true
     while read -r name start size; do
         n=$((n + 1)); p="$(part "$dev" "$n")"
@@ -266,7 +289,7 @@ rootfs_kind() {
 write_verified() {
     local src="$1" dev="$2" seek="$3" skip="${4:-0}" count="${5:-}"
     local bytes
-    if [ -n "$count" ]; then bytes=$((count * 512)); else bytes="$(stat -c %s "$src")"; fi
+    if [ -n "$count" ]; then bytes=$((count * 512)); else bytes="$(stat -L -c %s "$src")"; fi
     [ $((bytes % 512)) -eq 0 ] || die "$src is not a whole number of sectors"
     local want got
     # dd reads exactly the range and exits cleanly; a "tail | head" here
@@ -294,13 +317,37 @@ leave_ums() {
 
 # ------------------------------------------------------------- backup -----
 
-# Newest complete stock backup in a directory (an image with its .sha256),
-# or nothing.
+# Newest backup in a directory that has its .sha256 (no content checks).
 latest_backup() {
     local f
-    for f in $(ls -1t "$1"/*-synlink-*.img 2>/dev/null); do
+    while IFS= read -r f; do
         [ -f "$f.sha256" ] && { echo "$f"; return 0; }
-    done
+    done < <(ls -1t -- "$1"/*-synlink-*.img 2>/dev/null)
+    return 1
+}
+
+# The rootfs (p6) label inside a backup image: linuxroot = stock.
+image_rootfs_label() {
+    dd if="$1" bs=512 skip=$((P6_START + 2)) count=1 status=none | od -An -c -j120 -N16 \
+        | tr -d ' ' | sed 's/\\0.*//'
+}
+
+# Newest backup in a directory that can really bring the stock firmware
+# back: covers the system region, holds the stock rootfs, and matches its
+# .sha256 (read in full, about a minute). Prints it, or nothing.
+find_stock_backup() {
+    local f
+    while IFS= read -r f; do
+        [ -f "$f.sha256" ] || { warn "$(basename "$f"): no .sha256, skipped" >&2; continue; }
+        [ "$(stat -L -c %s "$f")" -ge $((SYSTEM_SECTORS * 512)) ] \
+            || { warn "$(basename "$f"): too small for the system region, skipped" >&2; continue; }
+        [ "$(image_rootfs_label "$f")" = linuxroot ] \
+            || { warn "$(basename "$f"): not the stock rootfs, skipped" >&2; continue; }
+        info "checking $(basename "$f") against its sha256 (about a minute)..." >&2
+        [ "$(sha256sum < "$f" | cut -c1-64)" = "$(cut -c1-64 "$f.sha256")" ] \
+            || { warn "$(basename "$f"): does not match its .sha256 (damaged), skipped" >&2; continue; }
+        echo "$f"; return 0
+    done < <(ls -1t -- "$1"/*-synlink-*.img 2>/dev/null)
     return 1
 }
 
@@ -325,7 +372,7 @@ do_backup() {
     info "this takes a while over USB 2 (roughly 10-20 minutes for the system region)"
     dd if="$dev" of="$BACKUP_PARTIAL" bs=4M iflag=count_bytes count=$((sectors * 512)) \
         status=progress conv=fsync || die "read from $dev failed"
-    [ "$(stat -c %s "$BACKUP_PARTIAL")" = $((sectors * 512)) ] || die "backup is short"
+    [ "$(stat -L -c %s "$BACKUP_PARTIAL")" = $((sectors * 512)) ] || die "backup is short"
     # The failure this replaces: rockusb loaders return 0xCC filler past
     # 32 MiB. Make sure the rootfs superblock is real before trusting it.
     local magic

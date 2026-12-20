@@ -83,8 +83,8 @@ step "Checking the images"
 [ -f "$ROOTFS_IMG" ] || die "rootfs image not found: $ROOTFS_IMG
     Build it with scripts/build/rootfs-setup.sh + rootfs-image.sh, or pass --rootfs."
 [ "$(head -c 8 "$BOOT_IMG")" = "ANDROID!" ] || die "$BOOT_IMG is not an Android boot image"
-[ "$(stat -c %s "$BOOT_IMG")" -le $((P3_SIZE * 512)) ] || die "$BOOT_IMG is larger than p3 (64 MiB)"
-[ "$(stat -c %s "$ROOTFS_IMG")" -le $((P6_SIZE * 512)) ] || die "$ROOTFS_IMG is larger than p6 (12 GiB)"
+[ "$(stat -L -c %s "$BOOT_IMG")" -le $((P3_SIZE * 512)) ] || die "$BOOT_IMG is larger than p3 (64 MiB)"
+[ "$(stat -L -c %s "$ROOTFS_IMG")" -le $((P6_SIZE * 512)) ] || die "$ROOTFS_IMG is larger than p6 (12 GiB)"
 [ "$(blkid -o value -s TYPE "$ROOTFS_IMG")" = ext4 ] \
     && [ "$(blkid -o value -s LABEL "$ROOTFS_IMG")" = rootfs ] \
     || die "$ROOTFS_IMG is not an AraOS rootfs (ext4 labelled 'rootfs')"
@@ -111,12 +111,14 @@ info "rootfs on the unit now: $KIND"
 
 # ------------------------------------------------------------ 3. backup ---
 
-if EXISTING="$(latest_backup "$BACKUP_DIR")"; then
-    ok "existing backup kept: $(basename "$EXISTING") (not overwritten)"
-elif [ "$SKIP_BACKUP" = 1 ]; then
+# An existing backup only counts if it can really bring the stock firmware
+# back: stock rootfs inside, and it matches its .sha256 (find_stock_backup).
+if [ "$SKIP_BACKUP" = 1 ]; then
     warn "--skip-backup: installing without a backup"
+elif EXISTING="$(find_stock_backup "$BACKUP_DIR")"; then
+    ok "verified stock backup kept: $(basename "$EXISTING") (not overwritten)"
 elif [ "$KIND" = stock ]; then
-    info "No backup in $BACKUP_DIR yet, and this unit runs the stock firmware."
+    info "No verified stock backup in $BACKUP_DIR, and this unit runs the stock firmware."
     info "Backing it up first: it is the only way back to stock."
     mkdir -p "$BACKUP_DIR"
     AVAIL_KB="$(df -Pk "$BACKUP_DIR" | awk 'NR==2{print $4}')"
@@ -124,7 +126,7 @@ elif [ "$KIND" = stock ]; then
         || die "not enough space in $BACKUP_DIR for the backup (~13 GB); nothing was written."
     do_backup "$UMS_DEV" "$BACKUP_DIR" 0
 else
-    warn "no backup in $BACKUP_DIR, and the unit is not running the stock firmware ($KIND)."
+    warn "no verified stock backup in $BACKUP_DIR, and the unit is not running the stock firmware ($KIND)."
     info "If you have a stock backup elsewhere, put it in $BACKUP_DIR first."
     ask_yes "Install without a stock backup?" || die "stopped; nothing was written."
 fi

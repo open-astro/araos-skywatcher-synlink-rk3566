@@ -333,6 +333,7 @@ install -m 755 "$REPODIR/scripts/build/openastro-bt-addr" \
 cat > "$ROOTFS/etc/systemd/system/openastro-bt-addr.service" << 'EOF'
 [Unit]
 Description=OpenAstro: set the per-unit Bluetooth address
+Wants=sys-subsystem-bluetooth-devices-hci0.device
 After=sys-subsystem-bluetooth-devices-hci0.device
 
 [Service]
@@ -481,6 +482,25 @@ chmod 444 "$ROOTFS/etc/machine-id"
 rm -f "$ROOTFS/var/lib/dbus/machine-id"
 mkdir -p "$ROOTFS/var/lib/dbus"
 ln -s /etc/machine-id "$ROOTFS/var/lib/dbus/machine-id"
+
+# --- Required pieces ---
+# The steps above warn and carry on so one run shows every problem at once;
+# here the build stops if any of them failed. An image without WiFi, Bluetooth,
+# mDNS or AlpacaBridge looks fine until it is in the field.
+missing=""
+required="network-manager wpasupplicant dnsmasq-base polkitd wireless-regdb iw
+          openssh-server systemd-timesyncd avahi-daemon libnss-mdns bluez"
+[ "$INSTALL_ALPACABRIDGE" = yes ] && required="$required alpacabridge"
+for pkg in $required; do
+    chroot "$ROOTFS" dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"
+done
+grep -qE '^hosts:.*mdns4' "$ROOTFS/etc/nsswitch.conf" || missing="$missing nsswitch-mdns4"
+if [ -n "$missing" ]; then
+    echo "ERROR: the rootfs is missing required pieces:$missing" >&2
+    echo "       (see the WARNING lines above; usually no network in the chroot)" >&2
+    exit 1
+fi
+echo "Required packages present: $(echo $required)"
 
 # --- Cleanup ---
 cleanup
