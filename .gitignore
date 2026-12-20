@@ -1,0 +1,7 @@
+# firmware backups - never commit these (13-63 GB, and they're the owner's)
+synlink-backup/
+*.img
+*.img.partial
+
+# rk-flashtool downloaded and built by scripts/backup
+.tools/
