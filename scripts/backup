@@ -1,92 +1,68 @@
 #!/bin/bash
 #
-# Sky-Watcher SynLink (RK3566) - stock eMMC backup over USB (Maskrom)
+# Sky-Watcher SynLink (RK3566) - eMMC backup over USB
 #
-# Run this on the Linux machine (or Linux VM) that the SynLink's USB-C port is
-# plugged into. It does everything on its own:
+# Run on the Linux machine (or Linux VM) the SynLink's USB-C port is plugged
+# into. It reads the eMMC through the stock U-Boot's USB disk (UMS) mode,
+# the only way that sees all of it: the maskrom rockusb loaders stop at
+# 32 MiB and pad the rest with filler (see tools/ums-bootmode/README.md).
 #
-#   1. installs what it needs (build tools, libusb, git, python3)
-#   2. finds rk-flashtool, or downloads and builds it
-#   3. waits for the SynLink to appear in Maskrom mode
-#   4. loads the RK356x SPL loader so the whole eMMC is readable
-#   5. reads the partition table and backs up the system region
-#      (boot chain, kernel, recovery, rootfs, oem), or the whole eMMC with --full
-#   6. checks the size, writes a SHA-256 checksum and a backup-info.txt
-#   7. resets the SynLink so it boots normally again
+#   1. installs what it needs and finds (or builds) rk-flashtool
+#   2. waits for the SynLink in Maskrom, switches it to USB disk mode
+#   3. checks the partition layout is the stock SynLink one
+#   4. copies the system region (everything before the SYNLINK data
+#      partition: boot chain, kernel, recovery, rootfs, oem), or the whole
+#      eMMC with --full
+#   5. checks it (size, rootfs superblock, chunks re-read from the device)
+#      and writes a .sha256 and an .info.txt next to it
 #
-# The only things you do by hand: short the MASKROM pads (see README.md) and,
-# on a VMware VM, connect the "Fuzhou Rockchip" USB device to the VM when it
-# appears (twice - once at the start, once after the loader is sent).
+# The only things you do by hand: put the SynLink in Maskrom (README.md) and,
+# on a VM, connect the USB device to the VM when it appears.
+# Nothing on the SynLink is written: the disk is only read.
 #
 # Usage:
 #   sudo scripts/backup [options]
 #
 # Options:
 #   -o, --output DIR   where to write the backup (default: <repo>/synlink-backup)
-#   --full             back up the whole eMMC (~62.5 GB), including the
-#                      SYNLINK user-data partition (your photos/videos)
-#   --no-reset         leave the SynLink in Maskrom when done (don't reboot it)
+#   --full             back up the whole eMMC (~62.5 GB) including the SYNLINK
+#                      data partition (your photos and videos)
 #   --timeout SECS     how long to wait for the device each time (default 600)
+#   -y, --yes          don't ask before backing up a non-stock unit
 #   -h, --help         show this help
 #
-# Environment overrides:
-#   RKFLASHTOOL_DIR    use this rk-flashtool checkout (the araos-zwo-asiair-plus-rk3568
-#                      repo) instead of finding one
-#   RKFLASHTOOL_REPO   git URL to clone rk-flashtool from
-#   SYNLINK_LOADER     use this SPL loader .bin instead of rk-flashtool's blob
-#
-# Nothing on the SynLink is written or erased: this script only reads.
+# Environment: RKFLASHTOOL_DIR (use this rk-flashtool checkout),
+#              RKFLASHTOOL_REPO (where to clone it from)
 
 set -euo pipefail
 
-RKFLASHTOOL_REPO="${RKFLASHTOOL_REPO:-https://github.com/open-astro/araos-zwo-asiair-plus-rk3568.git}"
-LOADER_NAME="rk356x_spl_loader_v1.23.114.bin"
-DATA_PARTITION="SYNLINK"          # user-data partition skipped unless --full
-SECTOR=512
-
 REPODIR="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/synlink.sh
+. "$REPODIR/scripts/lib/synlink.sh"
+
 OUT_DIR="$REPODIR/synlink-backup"
 FULL=0
-RESET=1
-TIMEOUT=600
 
-usage() { sed -n '2,/^$/{s/^# \{0,1\}//;p}' "$0" | sed -n '/^Usage:/,$p'; }
+usage() { sed -n '/^# Usage:/,/^$/{s/^# \{0,1\}//;p}' "$0"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
         -o|--output) OUT_DIR="${2:?--output needs a directory}"; shift 2 ;;
         --full)      FULL=1; shift ;;
-        --no-reset)  RESET=0; shift ;;
         --timeout)   TIMEOUT="${2:?--timeout needs seconds}"; shift 2 ;;
+        -y|--yes)    ASSUME_YES=1; shift ;;
         -h|--help)   usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
 done
+need_root "$@"
 
-if [ "$(id -u)" -ne 0 ]; then
-    echo "ERROR: this script talks to raw USB and must run as root:" >&2
-    echo "  sudo $0 $*" >&2
-    exit 1
-fi
-
-# ---------------------------------------------------------------- helpers ---
-
-BOLD=$'\e[1m'; RED=$'\e[31m'; GRN=$'\e[32m'; YLW=$'\e[33m'; RST=$'\e[0m'
-[ -t 1 ] || { BOLD=""; RED=""; GRN=""; YLW=""; RST=""; }
-
-step() { echo; echo "${BOLD}==> $*${RST}"; }
-info() { echo "    $*"; }
-ok()   { echo "    ${GRN}OK${RST} $*"; }
-warn() { echo "    ${YLW}!!${RST} $*"; }
-die()  { echo; echo "${RED}ERROR:${RST} $*" >&2; exit 1; }
-
-PARTIAL=""
-WORK=""
+WORK=""; BACKUP_PARTIAL=""
 cleanup() {
     local rc=$?
-    if [ -n "$PARTIAL" ] && [ -f "$PARTIAL" ]; then
-        rm -f "$PARTIAL"
-        [ $rc -ne 0 ] && echo "    (removed the incomplete image $PARTIAL)" >&2
+    if [ -n "$BACKUP_PARTIAL" ]; then
+        rm -f "$BACKUP_PARTIAL"
+        [ $rc -ne 0 ] && echo "    (removed the incomplete $BACKUP_PARTIAL)" >&2
     fi
     [ -n "$WORK" ] && rm -rf "$WORK"
     return $rc
@@ -94,354 +70,32 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo; die "interrupted"' INT TERM
 
-# Hand files back to the user who ran sudo, so they aren't stuck root-owned.
-give_back() {
-    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
-        chown -R "$SUDO_USER": "$@" 2>/dev/null || true
-    fi
-}
-
-# ------------------------------------------------------ 1. dependencies -----
-
 step "Checking dependencies"
-need_pkgs=()
-command -v git      >/dev/null || need_pkgs+=(git)
-command -v python3  >/dev/null || need_pkgs+=(python3)
-command -v make     >/dev/null || need_pkgs+=(build-essential)
-command -v g++      >/dev/null || need_pkgs+=(build-essential)
-command -v autoreconf >/dev/null || need_pkgs+=(autoconf automake)
-command -v pkg-config >/dev/null || need_pkgs+=(pkg-config)
-pkg-config --exists libusb-1.0 2>/dev/null || need_pkgs+=(libusb-1.0-0-dev)
-command -v sha256sum >/dev/null || need_pkgs+=(coreutils)
+check_deps
+find_flashtool
+build_ums_loader
 
-if [ ${#need_pkgs[@]} -gt 0 ]; then
-    mapfile -t need_pkgs < <(printf '%s\n' "${need_pkgs[@]}" | sort -u)
-    command -v apt-get >/dev/null \
-        || die "missing: ${need_pkgs[*]} - install them with your package manager and re-run."
-    info "installing: ${need_pkgs[*]}"
-    DEBIAN_FRONTEND=noninteractive apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need_pkgs[@]}" >/dev/null
+enter_ums
+check_layout "$UMS_DEV"
+
+KIND="$(rootfs_kind "$UMS_DEV")"
+if [ "$KIND" != stock ]; then
+    warn "the rootfs on this unit is not UMa's stock one ($KIND)."
+    info "A backup now can't bring back the stock firmware. Keep the backup you"
+    info "made before installing AraOS; this one is only a snapshot of today."
+    ask_yes "Back it up anyway?" || die "stopped; nothing was read."
 fi
-ok "build tools, libusb, git, python3"
-
-# ------------------------------------------------------ 2. rk-flashtool -----
-
-step "Finding rk-flashtool"
-TOOLDIR=""
-for d in "${RKFLASHTOOL_DIR:-}" \
-         "$(dirname "$REPODIR")/araos-zwo-asiair-plus-rk3568" \
-         "$(dirname "$REPODIR")/rk-flashtool" \
-         "$REPODIR/.tools/rk-flashtool"; do
-    [ -n "$d" ] && [ -f "$d/autogen.sh" ] && { TOOLDIR="$d"; break; }
-done
-
-if [ -z "$TOOLDIR" ]; then
-    TOOLDIR="$REPODIR/.tools/rk-flashtool"
-    info "not found - cloning $RKFLASHTOOL_REPO"
-    mkdir -p "$REPODIR/.tools"
-    git clone --depth 1 -q "$RKFLASHTOOL_REPO" "$TOOLDIR" \
-        || die "could not clone $RKFLASHTOOL_REPO (no network?)"
-    give_back "$REPODIR/.tools"
-fi
-info "using $TOOLDIR"
-
-TOOL="$TOOLDIR/rk-flashtool"
-if [ ! -x "$TOOL" ]; then
-    info "building (about a minute)..."
-    ( cd "$TOOLDIR" && ./autogen.sh >/dev/null 2>&1 && ./configure >/dev/null \
-        && make -j"$(nproc)" >/dev/null ) || die "rk-flashtool build failed in $TOOLDIR"
-    give_back "$TOOLDIR"
-fi
-[ -x "$TOOL" ] || die "no rk-flashtool binary at $TOOL"
-ok "$("$TOOL" -v 2>&1 | head -1)"
-
-LOADER="${SYNLINK_LOADER:-$TOOLDIR/blobs/$LOADER_NAME}"
-[ -f "$LOADER" ] || die "SPL loader not found: $LOADER"
-ok "loader $(basename "$LOADER")"
-
-# Lets a normal user run rk-flashtool later too. Harmless if already there.
-RULE=/etc/udev/rules.d/99-rk-rockusb.rules
-if [ ! -f "$RULE" ] && [ -f "$TOOLDIR/99-rk-rockusb.rules" ]; then
-    cp "$TOOLDIR/99-rk-rockusb.rules" "$RULE"
-    udevadm control --reload-rules 2>/dev/null || true
-    ok "installed udev rule $RULE"
-fi
-
-# -------------------------------------------------- device helpers ----------
-
-# Prints "Maskrom", "Loader", or nothing if no Rockchip device is visible.
-dev_mode() { "$TOOL" ld 2>/dev/null | grep -oE 'Maskrom|Loader' | head -1 || true; }
-
-# True when the SPL is running and the eMMC answers.
-emmc_ready() { "$TOOL" rfi >/dev/null 2>&1; }
-
-VM_HINT="If this is a VM: the SynLink may have connected to the HOST instead.
-    VMware: connect \"Fuzhou Rockchip\" to this VM (Fusion: Virtual Machine > USB & Bluetooth;
-            Workstation: VM > Removable Devices).
-    VirtualBox: Devices > USB > \"Fuzhou Rockchip\" (or add a USB filter for vendor 2207).
-    Check with: lsusb | grep 2207"
-
-# wait_for <what> <test-command...>: poll until the test passes or TIMEOUT.
-wait_for() {
-    local what="$1"; shift
-    local start=$SECONDS hinted=0
-    while ! "$@"; do
-        local el=$((SECONDS - start))
-        [ "$el" -ge "$TIMEOUT" ] && die "gave up waiting for $what after ${TIMEOUT}s.
-    $VM_HINT"
-        if [ $hinted -eq 0 ] && [ "$el" -ge 20 ]; then
-            warn "still waiting for $what..."
-            echo "    $VM_HINT"
-            hinted=1
-        fi
-        sleep 2
-    done
-}
-
-any_device() { [ -n "$(dev_mode)" ]; }
-
-# ---------------------------------------------------- 3. Maskrom ------------
-
-step "Waiting for the SynLink in Maskrom mode"
-MODE="$(dev_mode)"
-if [ -z "$MODE" ]; then
-    cat <<EOF
-    Do this now (full steps with photos in README.md):
-
-      1. SynLink powered OFF, case open, USB-C cable plugged into this machine.
-      2. Short the two LEFT pads of the 4-pad row marked "MASKROOM ... RECOVERY"
-         (pad 1 = GND, pad 2 = MASKROM) with tweezers or a jumper wire. Hold it.
-      3. While holding, power the SynLink on. KEEP HOLDING until this machine
-         sees "Fuzhou Rockchip" (on a VM: until VMware offers it - connect it,
-         then release). If "SYNLINK Storage" shows up instead, it booted
-         normally: power off and try again.
-         (If nothing shows up, hold the short again and tap the two RESET pads.)
-
-    This script carries on by itself as soon as the device appears.
-EOF
-    wait_for "a Rockchip device (2207:350a)" any_device
-    MODE="$(dev_mode)"
-fi
-
-case "$MODE" in
-    Maskrom) ok "device found in Maskrom" ;;
-    Loader)  emmc_ready || die "the device is in Loader mode but its eMMC doesn't answer.
-    Power off, then use the MASKROM pads (pads 1+2, left end of the row) instead."
-             warn "a loader is already running (e.g. left by loader-probe.sh, or the stock
-    one from the RECOVERY pads) - using it. The full-read check below rejects it
-    if it can't read past 32 MiB." ;;
-esac
-
-# ------------------------------------------------------ 4. SPL loader -------
-
-step "Loading the SPL loader"
-if emmc_ready; then
-    ok "loader already running (re-run) - skipping download"
-else
-    "$TOOL" db "$LOADER" >/dev/null 2>&1 || die "loader download failed (db). Re-enter Maskrom and re-run."
-    ok "loader sent - the device now restarts its USB connection"
-    sleep 3
-    if ! emmc_ready; then
-        info "waiting for it to come back..."
-        wait_for "the device to reconnect after the loader" emmc_ready
-    fi
-    ok "device back, eMMC answering"
-fi
-
-# --------------------------------------------------- 5. what's on it --------
-
-step "Reading chip, eMMC and partition table"
-WORK="$(mktemp -d)"
-"$TOOL" rci > "$WORK/chip.txt" 2>&1 || true
-"$TOOL" rfi > "$WORK/flash.txt" 2>&1 || die "Read Flash Info failed"
-TOTAL_SECTORS="$(grep -oE '[0-9]+ Sectors' "$WORK/flash.txt" | grep -oE '[0-9]+' | head -1)"
-[ -n "$TOTAL_SECTORS" ] || die "could not read the eMMC size:
-$(cat "$WORK/flash.txt")"
-info "chip:  $(sed -n 's/.*Chip Info: *//p' "$WORK/chip.txt")"
-info "eMMC:  $(sed -n 's/^[[:space:]]*Manufacturer: *\([^,]*\).*/\1/p' "$WORK/flash.txt"), $TOTAL_SECTORS sectors ($((TOTAL_SECTORS * SECTOR / 1000000000)) GB)"
-
-"$TOOL" rl 0 2048 "$WORK/head.bin" >/dev/null 2>&1 || die "could not read the partition table"
-
-# Prints "name<TAB>first<TAB>last" per partition; exits non-zero on a bad GPT.
-python3 -I - "$WORK/head.bin" > "$WORK/parts.tsv" <<'PY' || die "no valid GPT partition table on the eMMC"
-import struct, sys
-d = open(sys.argv[1], 'rb').read()
-h = d[512:512 + 92]
-if h[:8] != b'EFI PART':
-    sys.exit(1)
-pe_lba, num, size = struct.unpack('<QII', h[72:88])
-base = pe_lba * 512
-for i in range(num):
-    e = d[base + i * size: base + (i + 1) * size]
-    if len(e) < size or e[:16] == b'\0' * 16:
-        continue
-    first, last = struct.unpack('<QQ', e[32:48])
-    name = e[56:128].decode('utf-16le').rstrip('\0')
-    print(f"{name}\t{first}\t{last}")
-PY
-
-printf '    %-12s %12s %12s %10s\n' partition first last size
-while IFS=$'\t' read -r n f l; do
-    printf '    %-12s %12s %12s %8s MB\n' "$n" "$f" "$l" $(( (l - f + 1) * SECTOR / 1000000 ))
-done < "$WORK/parts.tsv"
-
-# Some Rockchip loaders only serve reads below LBA 0x10000 (32 MiB). Past that
-# they answer every read with 0xCC filler and still report success, so a backup
-# "completes" but holds nothing past the boot chain (seen 2026-12-19 with
-# rk356x_spl_loader_v1.23.114 / usbplug v1.17). Prove the loader can see the
-# rootfs before spending ~10 minutes on the read.
-step "Checking the loader can read the whole eMMC"
-ROOTFS_FIRST="$(awk -F'\t' '$1=="rootfs"{print $2}' "$WORK/parts.tsv")"
-[ -n "$ROOTFS_FIRST" ] || die "no rootfs partition in the GPT - not a stock SynLink layout"
-"$TOOL" rl "$ROOTFS_FIRST" 4 "$WORK/rootfs-sb.bin" >/dev/null 2>&1 || die "test read of the rootfs failed"
-SB_STATE="$(python3 -I - "$WORK/rootfs-sb.bin" <<'PY'
-import sys
-d = open(sys.argv[1], 'rb').read()
-if d == b'\xcc' * len(d):
-    print('cc')
-elif d[1024 + 0x38:1024 + 0x3a] == b'\x53\xef':
-    print('ext4')
-else:
-    print('other')
-PY
-)"
-case "$SB_STATE" in
-    ext4) ok "rootfs superblock readable at LBA $ROOTFS_FIRST - full reads work" ;;
-    cc)   die "this loader can't read past the first 32 MiB: the rootfs (LBA $ROOTFS_FIRST)
-    came back as 0xCC filler. A backup with it would be empty past the boot chain.
-    Try another loader: SYNLINK_LOADER=/path/to/loader.bin sudo $0" ;;
-    *)    die "the rootfs at LBA $ROOTFS_FIRST doesn't start with an ext4 superblock.
-    Stopping rather than saving an image that can't be checked." ;;
-esac
-
-if [ "$FULL" -eq 1 ]; then
-    COUNT=$TOTAL_SECTORS
-    KIND=full
-    info "backing up: the WHOLE eMMC (--full)"
-else
-    DATA_FIRST="$(awk -F'\t' -v n="$DATA_PARTITION" '$1==n{print $2}' "$WORK/parts.tsv")"
-    if [ -n "$DATA_FIRST" ]; then
-        COUNT=$DATA_FIRST
-        KIND=system
-        info "backing up: everything before the $DATA_PARTITION data partition"
-        info "(boot chain, kernel, recovery, rootfs, oem - your photos are not included; use --full for those)"
-    else
-        COUNT=$TOTAL_SECTORS
-        KIND=full
-        warn "no $DATA_PARTITION partition found - backing up the whole eMMC instead"
-    fi
-fi
-BYTES=$((COUNT * SECTOR))
-
-# ------------------------------------------------------ 6. disk space -------
 
 mkdir -p "$OUT_DIR"
-give_back "$OUT_DIR"
-FREE="$(df --output=avail -B1 "$OUT_DIR" | tail -1 | tr -d ' ')"
-NEED=$((BYTES + 200 * 1024 * 1024))
-if [ "$FREE" -lt "$NEED" ]; then
-    die "not enough space in $OUT_DIR: need $(numfmt --to=iec $NEED), have $(numfmt --to=iec "$FREE").
-    Free some space, or point at a bigger disk: sudo $0 --output /path/to/big/disk"
-fi
-ok "$(numfmt --to=iec "$FREE") free in $OUT_DIR, need $(numfmt --to=iec $BYTES)"
+AVAIL_KB="$(df -Pk "$OUT_DIR" | awk 'NR==2{print $4}')"
+if [ "$FULL" = 1 ]; then NEED_SECTORS="$(blockdev --getsz "$UMS_DEV")"; else NEED_SECTORS=$SYSTEM_SECTORS; fi
+NEED_KB=$(( NEED_SECTORS / 2 + 102400 ))
+[ "$AVAIL_KB" -ge "$NEED_KB" ] \
+    || die "not enough space in $OUT_DIR: need $((NEED_KB / 1048576)) GB, have $((AVAIL_KB / 1048576)) GB"
 
-# ---------------------------------------------------------- 7. read ---------
-
-STAMP="$(date +%Y%m%d-%H%M)"
-NAME="synlink-rk3566-$KIND-$STAMP.img"
-IMG="$OUT_DIR/$NAME"
-PARTIAL="$IMG.partial"
-
-step "Reading $(numfmt --to=iec $BYTES) from the eMMC (about $((BYTES / 40000000 / 60 + 1)) min over USB 2.0)"
-if [ -t 1 ]; then
-    "$TOOL" rl 0 "$COUNT" "$PARTIAL" || die "read failed"
-else
-    "$TOOL" rl 0 "$COUNT" "$PARTIAL" >/dev/null 2>&1 || die "read failed"
-fi
+do_backup "$UMS_DEV" "$OUT_DIR" "$FULL"
+leave_ums "$UMS_DEV"
 echo
-
-GOT="$(stat -c%s "$PARTIAL")"
-[ "$GOT" -eq "$BYTES" ] || die "image is $GOT bytes, expected $BYTES - the read was cut short"
-
-# Check the copy has the same partition table we read from the device.
-python3 -I - "$PARTIAL" <<'PY' | cmp -s - "$WORK/parts.tsv" || die "partition table in the image doesn't match the device"
-import struct, sys
-f = open(sys.argv[1], 'rb'); d = f.read(1024 * 1024)
-h = d[512:604]
-pe_lba, num, size = struct.unpack('<QII', h[72:88])
-base = pe_lba * 512
-for i in range(num):
-    e = d[base + i * size: base + (i + 1) * size]
-    if len(e) < size or e[:16] == b'\0' * 16:
-        continue
-    first, last = struct.unpack('<QQ', e[32:48])
-    print(f"{e[56:128].decode('utf-16le').rstrip(chr(0))}\t{first}\t{last}")
-PY
-# The GPT check above only covers the first MiB. Also refuse an image with
-# whole MiBs of 0xCC filler: the loader returned nothing real for them.
-CC_MIB="$(python3 -I - "$PARTIAL" <<'PY'
-import sys
-cc = b'\xcc' * (1 << 20); n = 0
-with open(sys.argv[1], 'rb') as f:
-    while True:
-        b = f.read(1 << 20)
-        if not b:
-            break
-        n += (b == cc[:len(b)])
-print(n)
-PY
-)"
-[ "$CC_MIB" -eq 0 ] || die "$CC_MIB MiB of the image is 0xCC filler, not eMMC data - the loader
-    stopped serving real reads partway. Try another loader: SYNLINK_LOADER=/path/to/loader.bin"
-mv "$PARTIAL" "$IMG"
-PARTIAL=""
-ok "$NAME ($GOT bytes, partition table verified, no filler)"
-
-# ------------------------------------------------------ 8. checksum ---------
-
-step "Checksum and notes"
-( cd "$OUT_DIR" && sha256sum "$NAME" > "$NAME.sha256" )
-SUM="$(cut -d' ' -f1 "$IMG.sha256")"
-ok "sha256 $SUM"
-
-{
-    echo "Sky-Watcher SynLink (RK3566) eMMC backup"
-    echo "========================================"
-    echo "date:        $(date -Is)"
-    echo "image:       $NAME"
-    echo "sha256:      $SUM"
-    echo "covers:      sectors 0..$((COUNT - 1)) of $TOTAL_SECTORS ($KIND), $SECTOR-byte sectors"
-    echo "host:        $(uname -srm)"
-    echo "tool:        $("$TOOL" -v 2>&1 | head -1), loader $(basename "$LOADER")"
-    echo
-    echo "chip:"; sed 's/^/  /' "$WORK/chip.txt"
-    echo "eMMC:"; sed 's/^/  /' "$WORK/flash.txt"
-    echo
-    echo "partitions (first and last sector):"
-    while IFS=$'\t' read -r n f l; do
-        mark=""; [ "$l" -ge "$COUNT" ] && mark="   (not in this image)"
-        printf '  %-12s %12s %12s%s\n' "$n" "$f" "$l" "$mark"
-    done < "$WORK/parts.tsv"
-    echo
-    echo "Verify:  cd $(basename "$OUT_DIR") && sha256sum -c $NAME.sha256"
-    echo "Restore: see README.md, 'Restoring from the backup'."
-} > "$OUT_DIR/$NAME.info.txt"
-give_back "$OUT_DIR"
-ok "$NAME.info.txt"
-
-# ---------------------------------------------------------- 9. reset --------
-
-if [ "$RESET" -eq 1 ]; then
-    step "Rebooting the SynLink"
-    if "$TOOL" rd >/dev/null 2>&1; then
-        ok "reset sent - it boots normally now (about 30 s to the heartbeat LED)"
-    else
-        warn "reset failed - just power-cycle the SynLink"
-    fi
-fi
-
-echo
-echo "${GRN}${BOLD}Backup complete.${RST}"
-echo "    $IMG"
-echo "    Copy it (and the .sha256 / .info.txt) somewhere safe off this machine."
-echo "    It is the only way back to the stock firmware."
+echo "Backup: $BACKUP_IMG"
+echo "        $(basename "${BACKUP_IMG%.img}").info.txt has the details."
+echo "Keep a copy somewhere safe: it is the only way back to the stock firmware."

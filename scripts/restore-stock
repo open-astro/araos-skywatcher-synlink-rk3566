@@ -1,0 +1,143 @@
+#!/bin/bash
+#
+# Sky-Watcher SynLink (RK3566) - put the stock firmware back
+#
+# Writes your backup (made by scripts/backup or scripts/install) back to the
+# eMMC over the stock U-Boot's USB disk (UMS) mode, and reads it back to
+# verify. The SYNLINK data partition (your photos and videos) is never
+# written.
+#
+#   default   p3 (boot) and p6 (rootfs): the two partitions AraOS replaces
+#   --full    the whole system region from the backup (boot chain, U-Boot,
+#             misc, boot, recovery, backup, rootfs, oem) - for a unit whose
+#             other partitions were damaged
+#
+# Usage:
+#   sudo scripts/restore-stock [options]
+#
+# Options:
+#   --image FILE       backup image to restore (default: newest in --backup-dir)
+#   --backup-dir DIR   where backups live (default: <repo>/synlink-backup)
+#   --full             restore the whole system region, not just p3 + p6
+#   --timeout SECS     how long to wait for the device each time (default 600)
+#   -y, --yes          don't ask for confirmation
+#   -h, --help         show this help
+
+set -euo pipefail
+
+REPODIR="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=lib/synlink.sh
+. "$REPODIR/scripts/lib/synlink.sh"
+
+BACKUP_DIR="$REPODIR/synlink-backup"
+IMAGE=""
+FULL=0
+
+usage() { sed -n '/^# Usage:/,/^$/{s/^# \{0,1\}//;p}' "$0"; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --image)      IMAGE="${2:?--image needs a file}"; shift 2 ;;
+        --backup-dir) BACKUP_DIR="${2:?--backup-dir needs a directory}"; shift 2 ;;
+        --full)       FULL=1; shift ;;
+        --timeout)    TIMEOUT="${2:?--timeout needs seconds}"; shift 2 ;;
+        -y|--yes)     ASSUME_YES=1; shift ;;
+        -h|--help)    usage; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+need_root "$@"
+
+WORK=""
+trap '[ -n "$WORK" ] && rm -rf "$WORK"' EXIT
+trap 'echo; die "interrupted"' INT TERM
+
+echo
+echo "${BOLD}Restore the stock SynLink firmware${RST}"
+
+# ------------------------------------------------------------ the backup ---
+
+step "Checking the backup"
+if [ -z "$IMAGE" ]; then
+    IMAGE="$(latest_backup "$BACKUP_DIR")" \
+        || die "no backup found in $BACKUP_DIR (pass --image FILE)"
+elif [ ! -f "$IMAGE" ] && [ -f "$BACKUP_DIR/$IMAGE" ]; then
+    IMAGE="$BACKUP_DIR/$IMAGE"
+fi
+[ -f "$IMAGE" ] || die "backup image not found: $IMAGE"
+info "$IMAGE"
+SIZE_SECTORS=$(( $(stat -c %s "$IMAGE") / 512 ))
+[ "$SIZE_SECTORS" -ge "$SYSTEM_SECTORS" ] \
+    || die "the backup is too small ($SIZE_SECTORS sectors) to hold the system region"
+if [ -f "$IMAGE.sha256" ]; then
+    info "checking its sha256 (a few minutes for ~13 GB)..."
+    [ "$(sha256sum < "$IMAGE" | cut -c1-64)" = "$(cut -c1-64 "$IMAGE.sha256")" ] \
+        || die "the backup does not match its .sha256 - it is damaged; nothing was written"
+    ok "sha256 matches"
+else
+    warn "no $IMAGE.sha256 to check it against"
+    ask_yes "Use it anyway?" || die "stopped; nothing was written."
+fi
+
+# Is it really stock? The rootfs label in the image says.
+LABEL="$(dd if="$IMAGE" bs=512 skip=$((P6_START + 2)) count=1 status=none | od -An -c -j120 -N9 | tr -d ' ')"
+if [ "$LABEL" = linuxroot ]; then
+    ok "contains the stock rootfs (ext4 'linuxroot')"
+else
+    warn "the rootfs in this backup is not the stock one (label '$LABEL')"
+    ask_yes "Restore it anyway?" || die "stopped; nothing was written."
+fi
+# The backup's GPT must be the stock layout too.
+GPT_OK="$(python3 -I - "$IMAGE" "$SYNLINK_PARTS" << 'PY'
+import struct, sys
+img, want = sys.argv[1], [l.split() for l in sys.argv[2].splitlines()]
+with open(img, 'rb') as f:
+    f.seek(512); h = f.read(92)
+    if h[:8] != b'EFI PART': print('no GPT'); sys.exit()
+    lba, n, size = struct.unpack_from('<QII', h, 72)
+    f.seek(lba * 512); t = f.read(n * size)
+for i, (name, start, length) in enumerate(want):
+    e = t[i*size:(i+1)*size]
+    nm = e[56:128].decode('utf-16-le').rstrip('\0')
+    first, last = struct.unpack_from('<QQ', e, 32)
+    if (nm, first, last - first + 1) != (name, int(start), int(length)):
+        print(f'p{i+1} is {nm} at {first}'); sys.exit()
+print('ok')
+PY
+)"
+[ "$GPT_OK" = ok ] || die "the backup's partition table is not the stock SynLink one ($GPT_OK)"
+ok "stock partition table"
+
+# ------------------------------------------------------------ the device ---
+
+check_deps
+find_flashtool
+build_ums_loader
+enter_ums
+check_layout "$UMS_DEV"
+info "rootfs on the unit now: $(rootfs_kind "$UMS_DEV")"
+
+step "Ready to restore"
+if [ "$FULL" = 1 ]; then
+    info "whole system region (LBA 0..$((SYSTEM_SECTORS - 1)), ~12.6 GB) <- $(basename "$IMAGE")"
+else
+    info "p3 boot   <- stock kernel from $(basename "$IMAGE")"
+    info "p6 rootfs <- stock rootfs from $(basename "$IMAGE") (12 GiB, about 10 minutes)"
+fi
+info "The SYNLINK data partition is not touched. Anything AraOS kept on p6 is replaced."
+ask_yes "Restore the stock firmware now?" || die "stopped; nothing was written."
+
+if [ "$FULL" = 1 ]; then
+    step "Writing the system region"
+    write_verified "$IMAGE" "$UMS_DEV" 0 0 "$SYSTEM_SECTORS"
+else
+    step "Writing the stock kernel to p3"
+    write_verified "$IMAGE" "$UMS_DEV" "$P3_START" "$P3_START" "$P3_SIZE"
+    step "Writing the stock rootfs to p6"
+    write_verified "$IMAGE" "$UMS_DEV" "$P6_START" "$P6_START" "$P6_SIZE"
+fi
+
+leave_ums "$UMS_DEV"
+echo
+echo "${BOLD}Stock firmware restored.${RST} It boots as before (the USB-C port shows"
+echo "\"SYNLINK Storage\", and the SynLink app finds it as usual)."
