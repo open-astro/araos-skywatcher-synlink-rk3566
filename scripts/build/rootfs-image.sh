@@ -39,6 +39,12 @@ echo "Copying rootfs contents..."
 cp -a "$ROOTFS"/. "$MNT"/
 df -h "$MNT"
 umount "$MNT"
-e2fsck -fy "$ROOTFS_IMG" >/dev/null || true
+# e2fsck: 0 = clean, 1 = errors corrected; 4 and up = errors left or a
+# failure, so the image isn't usable.
+rc=0; e2fsck -fy "$ROOTFS_IMG" >/dev/null || rc=$?
+if [ "$rc" -ge 4 ]; then
+    echo "ERROR: e2fsck exit $rc on $ROOTFS_IMG: filesystem errors left uncorrected" >&2
+    exit 1
+fi
 sha256sum "$ROOTFS_IMG" | tee "$ROOTFS_IMG.sha256"
 echo "Image ready: $ROOTFS_IMG"

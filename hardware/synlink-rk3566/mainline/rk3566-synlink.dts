@@ -413,7 +413,8 @@
 &pwm6 { status = "okay"; };
 &pwm7 { status = "okay"; };
 
-/* UART0: aux serial with RTS/CTS (purpose TBD - sensor/MCU) */
+/* UART0 (RTS/CTS): RJ12 mount serial port (#8), /dev/ttyS0. The stock
+ * synscand and Celestron tools are set to cxn.serialname ttyS0. */
 &uart0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart0_xfer &uart0_ctsn &uart0_rtsn>;
@@ -449,7 +450,7 @@
 	status = "okay";
 };
 
-/* UART9 m1: RJ12 mount serial port (#8) */
+/* UART9 m1: purpose unknown; /dev/ttyS3 on AraOS (needs 8250.nr_uarts=10) */
 &uart9 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart9m1_xfer>;

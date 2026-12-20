@@ -54,8 +54,8 @@ checked against the stock DTB.
 | Input voltage + temp-probe jack | `&saradc` ch1 / ch2, vref `vcca_1v8` |
 | Dew heaters | `&pwm4`, `&pwm6` (PWM7 spare, enabled) |
 | LEDs | `gpio-leds`: `synlink:power` GPIO3_B1 (heartbeat), `synlink:guiding` B2, `synlink:sequencer` B5, active-low |
-| RJ12 mount port | `&uart9` m1 |
-| UART0 (RTS/CTS) | `&uart0`, purpose still unknown |
+| RJ12 mount port (#8) | `&uart0` with RTS/CTS, `/dev/ttyS0` (the stock mount software uses ttyS0) |
+| UART9 m1 | `&uart9`, purpose unknown; `/dev/ttyS3` (needs `8250.nr_uarts=10`) |
 | Console | `&uart2` m0, 1,500,000 baud |
 | USB-C (storage drive) | `&usb_host0_xhci` `dr_mode = "peripheral"`, high-speed |
 | USB-A ports | `&usb_host1_xhci` + `&combphy1` -> Cypress hubs; hub enable GPIO0_A6. **All four USB2 PHY ports on** (`usb2phy0/1` host + otg) |

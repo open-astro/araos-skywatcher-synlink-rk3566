@@ -128,6 +128,8 @@ def main():
 
     if not (a.kernel and a.dtb and a.output):
         ap.error("--kernel, --dtb and -o are required")
+    if a.raw_dtb and a.logos_from:
+        ap.error("--logos-from needs the resource image; it can't be combined with --raw-dtb")
     kernel = open(a.kernel, "rb").read()
     dtb = open(a.dtb, "rb").read()
     assert kernel[56:60] == b"ARM\x64", "kernel is not an arm64 Image"
