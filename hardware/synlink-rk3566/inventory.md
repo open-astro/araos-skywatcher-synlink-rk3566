@@ -394,8 +394,8 @@ and fastboot), ATF, OP-TEE. bootargs `console=ttyFIQ0 root=PARTUUID=614e0000-000
 | Function | Hardware | Pins / node |
 |----------|----------|-------------|
 | Debug console | UART2 m0, **1,500,000 baud** (fiq-debugger, ttyFIQ0) | GPIO0_D0 / GPIO0_D1 - test pads _TBD_ |
-| Mount serial (RJ12 #8) - probable | UART9 m1 | GPIO4_C5 / GPIO4_C6 |
-| Other UART (sensor port or MCU?) | UART0 with RTS/CTS | GPIO0_C0/C1, RTS GPIO0_C4, CTS GPIO0_C7 |
+| Other UART (unknown use) | UART9 m1 - `/dev/ttyS3` on AraOS (needs `8250.nr_uarts=10`) | GPIO4_C5 / GPIO4_C6 |
+| **Mount serial (RJ12 #8)** - the stock `synscand` and Celestron tools are set to `cxn.serialname: ttyS0` | UART0 with RTS/CTS - `/dev/ttyS0` on stock and AraOS | GPIO0_C0/C1, RTS GPIO0_C4, CTS GPIO0_C7 |
 | BT (AP6256) | UART1 m0 + RTS/CTS | GPIO2_B3/B4; reset GPIO2_B7, wake GPIO2_C1, host-wake GPIO2_C0 |
 | WiFi (AP6256, `ap6256`) | SDMMC1 (SDIO, 4-bit, SDR104) | enable GPIO2_B1 (act-low pwrseq), host-wake GPIO2_B2 |
 | Dew heaters #11/#12 + one spare | **PWM4, PWM6, PWM7** enabled, no kernel consumer (userspace sysfs PWM) | GPIO0_C3, GPIO0_C5, GPIO0_C6 |
@@ -478,7 +478,7 @@ No GPIO/regulator for them in the DT and no switch in `utility.sh` or the INDIGO
 ### What still needs a meter (not knowable from software)
 
 - Which physical heater jack (#11 vs #12) is `pwmchip0` vs `pwmchip1`.
-- RJ12 (#8) UART identity (DT says UART9) and signalling levels / half-duplex.
+- RJ12 (#8): UART0 / `ttyS0` per the stock mount software's settings; confirm with a mount, plus signalling levels / half-duplex. What UART9 is wired to.
 - Whether the spare PWM7 and the sensor-port GPIO3_C0 (`humidity-io`) are on a header/pads.
 
 ### CORRECTION 2026-12-19: sensor port #13 is ANALOG (SARADC ch2), not the digital pin

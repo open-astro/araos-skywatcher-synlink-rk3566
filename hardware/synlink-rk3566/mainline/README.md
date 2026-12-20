@@ -98,3 +98,21 @@ Notes for the Debian rootfs:
 - Stock `otg.sh` fails on 6.18 (`modprobe dwc3 dwc3-gadget` - built in now);
   AraOS needs its own USB-C storage gadget service anyway.
 - `unigo-led.service` and the other stock services are UMa's; not carried over.
+
+## Updating the kernel or device tree without maskrom
+
+AraOS can rewrite its own `boot` partition (p3) while it runs, so a new boot
+image doesn't need the case opened (tested 2026-12-20, the `8250.nr_uarts=10`
+change):
+
+```bash
+scp synlink-boot-6.18.43.img astro@openastro.local:/tmp/
+ssh astro@openastro.local
+sudo dd if=/dev/disk/by-partlabel/boot of=/root/p3-before.img bs=4M   # rollback copy
+sudo dd if=/tmp/synlink-boot-6.18.43.img of=/dev/disk/by-partlabel/boot bs=4M conv=fsync
+sudo reboot
+```
+
+If the new image doesn't boot, maskrom + `scripts/install` (or writing the
+rollback copy back to p3) recovers it.
+

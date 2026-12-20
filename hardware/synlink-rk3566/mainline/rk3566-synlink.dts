@@ -28,7 +28,7 @@
 	chosen {
 		stdout-path = "serial2:1500000n8";
 		/* stock U-Boot passes these through; p6 rootfs keeps the stock PARTUUID */
-		bootargs = "root=PARTUUID=614e0000-0000 rootfstype=ext4 rw rootwait console=ttyS2,1500000n8 earlycon=uart8250,mmio32,0xfe660000";
+		bootargs = "root=PARTUUID=614e0000-0000 rootfstype=ext4 rw rootwait console=ttyS2,1500000n8 earlycon=uart8250,mmio32,0xfe660000 8250.nr_uarts=10";
 	};
 
 	/* Power LED (heartbeat), Guiding LED, Sequencer LED - all active-low.
