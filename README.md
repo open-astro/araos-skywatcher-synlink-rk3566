@@ -174,7 +174,7 @@ sudo scripts/backup --output /media/$USER/MyDrive/synlink-backup
 
 ## Install AraOS
 
-> Tested end to end against a copy of the SynLink's eMMC; the same write-and-verify steps installed the AraOS image on a real SynLink. A full run of the script on hardware is next.
+> Tested on a real SynLink (2026-12-20): stock → backup → AraOS in one session, both partitions verified, AraOS booted in about 35 seconds with the hotspot up.
 
 ```bash
 sudo scripts/install
