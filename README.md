@@ -182,7 +182,7 @@ sudo scripts/install
 
 It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and the AraOS Debian system to `rootfs` (p6). U-Boot, the rest of the boot chain, `oem` and your images in `SYNLINK` are left alone, so `scripts/restore-stock` can always put the stock firmware back.
 
-1. It checks the images (by default `../synlink-image/synlink-boot-6.18.43.img` and `../synlink-image/synlink-rootfs.img`, from `scripts/build/`) and sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, like the other AraOS boards. Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
+1. It checks the images (by default `../synlink-image/synlink-boot-6.18.43.img` and `../synlink-image/synlink-rootfs.img`, from `scripts/build/`) and sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, on 2.4 GHz channel 6 so every phone and laptop sees it (switch to 5 GHz and set your country in AlpacaBridge). Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
 2. It waits for Maskrom ([Step 4](#step-4-put-the-synlink-into-maskrom)) and switches the SynLink to USB disk mode, exactly as the backup does.
 3. **If there's no backup in `synlink-backup/` yet** and the unit still runs the stock firmware, it backs it up first, in the same session. An existing backup is never overwritten.
 4. It writes both partitions and reads each one back to verify it, then asks you to power-cycle the SynLink.
