@@ -5,16 +5,19 @@ Source of truth: the stock device tree, pulled from the `boot` FIT on
 `VUIOT DXZ V10 Board`, `rockchip,rk3566`. Config options are in
 [`synlink.config`](synlink.config), same format as the ASIAIR Plus `asiair.config`.
 
-Stock kernel is **5.10.226** (Rockchip BSP), Ubuntu 22.04 userland, `verifiedbootstate=orange` (unlocked). A **mainline device tree** (`rk3566-synlink.dts`, on top of `rk3566.dtsi`) has
-to be written from the stock one; the stock DTB is a Rockchip 4.19/5.10 BSP tree
-and won't boot a mainline kernel as is.
+Stock kernel is **5.10.226** (Rockchip BSP), Ubuntu 22.04 userland, `verifiedbootstate=orange` (unlocked). The stock DTB is a Rockchip BSP tree
+and won't boot a mainline kernel as is, so AraOS has its own mainline device tree:
+[`mainline/rk3566-synlink.dts`](mainline/rk3566-synlink.dts) (on top of
+`rk3566.dtsi`). See [`mainline/README.md`](mainline/README.md) for the build.
 
 ## Boot chain
 
 - The stock vendor U-Boot (2017.09) can stay. Its control DT has **no signature
   key**, and secure boot is not fused in OTP (maskrom took Rockchip's unsigned
-  loader), so it should boot an unsigned kernel FIT. **Confirm on the first test
-  flash** with the backup at hand.
+  loader). Its `bootcmd` is `boot_android ${devtype} ${devnum};boot_fit;bootrkp;...`,
+  so an unsigned **Android v0 boot image** in p3 is tried *before* the signed
+  stock FIT. AraOS uses that (same format as the ASIAIR Plus). **Confirmed on
+  hardware 2026-12-19.**
 - Stock bootargs: `console=ttyFIQ0 root=PARTUUID=614e0000-0000 rw rootwait`.
   Mainline has no FIQ debugger: use `console=ttyS2,1500000n8`.
 
@@ -32,8 +35,8 @@ eMMC capture (unigo agent) or a live probe.
 | WiFi AP6256 (BCM43456) on SDMMC1 | `BRCMFMAC` + `_SDIO`, `MMC_DW_ROCKCHIP`, `MMC_PWRSEQ_SIMPLE`, **`COMMON_CLK_RK808`** | `&sdmmc1`; pwrseq reset **GPIO2_B1** active-low, `clocks = <&rk809 1>` (32 kHz LPO); host-wake GPIO2_B2 | DT. Firmware `brcmfmac43456-sdio.*` + board `.txt` (nvram from stock rootfs, TBD) |
 | Bluetooth AP6256 (BCM4345C5) on UART1 m0 + RTS/CTS | `BT_HCIUART_BCM`, `SERIAL_DEV_BUS` (**confirmed: stock hci0 is Bus UART via serdev, up at boot**) | `&uart1 { bluetooth { compatible = "brcm,bcm4345c5"; shutdown-gpios = GPIO2_B7; device-wakeup-gpios = GPIO2_C1; host-wakeup-gpios = GPIO2_C0 } }` | DT. `BCM4345C5.hcd` (same chip family as the ASIAIR Plus; `openastro-bt-attach` should carry over) |
 | Debug console UART2 m0 @ 1,500,000 | `SERIAL_8250_DW` | `&uart2`, `stdout-path` | DT. Test pads TBD (photo of the board's underside) |
-| **RJ12 mount port** - probably UART9 m1 (GPIO4_C5/C6) | `SERIAL_8250_DW` | `&uart9 { pinctrl-0 = <&uart9m1_xfer> }` | DT for the UART. **Which UART, levels, half-duplex (Celestron AUX)?** TBD |
-| UART0 with RTS/CTS (GPIO0_C0/C1/C4/C7) | `SERIAL_8250_DW` | `&uart0` | Purpose unknown (sensor port? an MCU?). TBD |
+| **RJ12 mount port** - UART0 with RTS/CTS (GPIO0_C0/C1/C4/C7), `/dev/ttyS0` | `SERIAL_8250_DW` | `&uart0` | The stock synscand/Celestron tools use `ttyS0`. Levels and half-duplex (Celestron AUX) still to check with a mount |
+| UART9 m1 (GPIO4_C5/C6), `/dev/ttyS3` on AraOS | `SERIAL_8250_DW` | `&uart9 { pinctrl-0 = <&uart9m1_xfer> }` | Purpose unknown. Registers only with `8250.nr_uarts=10` |
 | USB-C #7 OTG: storage drive in device mode | `USB_DWC3_DUAL_ROLE`, `USB_CONFIGFS_*`, `USB_ROLE_SWITCH` | `&usb_host0_xhci { dr_mode = "otg" or "peripheral" }`, `&usb2phy0_otg` | DT. Stock switches host/device in software (`OTG_STATUS`); how is TBD |
 | 4× USB3 via Cypress hub | `USB_DWC3`, `PHY_ROCKCHIP_NANENG_COMBO_PHY` | `&usb_host1_xhci`, `&combphy1` (verify which combphy) | DT |
 | 2× USB2 ports | `USB_EHCI/OHCI_HCD_PLATFORM`, `PHY_ROCKCHIP_INNO_USB2` | `&usb_host0_ehci/ohci`, `&usb_host1_*`, `&usb2phy1` | DT. Which controller feeds which port TBD |

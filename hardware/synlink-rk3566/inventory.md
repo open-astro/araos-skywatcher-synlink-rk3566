@@ -394,8 +394,8 @@ and fastboot), ATF, OP-TEE. bootargs `console=ttyFIQ0 root=PARTUUID=614e0000-000
 | Function | Hardware | Pins / node |
 |----------|----------|-------------|
 | Debug console | UART2 m0, **1,500,000 baud** (fiq-debugger, ttyFIQ0) | GPIO0_D0 / GPIO0_D1 - test pads _TBD_ |
-| Mount serial (RJ12 #8) - probable | UART9 m1 | GPIO4_C5 / GPIO4_C6 |
-| Other UART (sensor port or MCU?) | UART0 with RTS/CTS | GPIO0_C0/C1, RTS GPIO0_C4, CTS GPIO0_C7 |
+| Other UART (unknown use) | UART9 m1 - `/dev/ttyS3` on AraOS (needs `8250.nr_uarts=10`) | GPIO4_C5 / GPIO4_C6 |
+| **Mount serial (RJ12 #8)** - the stock `synscand` and Celestron tools are set to `cxn.serialname: ttyS0` | UART0 with RTS/CTS - `/dev/ttyS0` on stock and AraOS | GPIO0_C0/C1, RTS GPIO0_C4, CTS GPIO0_C7 |
 | BT (AP6256) | UART1 m0 + RTS/CTS | GPIO2_B3/B4; reset GPIO2_B7, wake GPIO2_C1, host-wake GPIO2_C0 |
 | WiFi (AP6256, `ap6256`) | SDMMC1 (SDIO, 4-bit, SDR104) | enable GPIO2_B1 (act-low pwrseq), host-wake GPIO2_B2 |
 | Dew heaters #11/#12 + one spare | **PWM4, PWM6, PWM7** enabled, no kernel consumer (userspace sysfs PWM) | GPIO0_C3, GPIO0_C5, GPIO0_C6 |
@@ -477,8 +477,10 @@ No GPIO/regulator for them in the DT and no switch in `utility.sh` or the INDIGO
 
 ### What still needs a meter (not knowable from software)
 
-- Which physical heater jack (#11 vs #12) is `pwmchip0` vs `pwmchip1`.
-- RJ12 (#8) UART identity (DT says UART9) and signalling levels / half-duplex.
+- **Input voltage + probe on AraOS 2026-12-20:** SARADC ch1 raw 453 -> 12.77 V with the stock formula (meter on a 100 % dew jack: 12.56 V, within ~2 %). Probe port 13 with the QHY 10k NTC: ch2 raw 550 -> 21.7 C with the stock formula (`R = 10000*adc/(1024-adc)`, beta 3950, R25 10k, as in the stock utility.sh); room thermostat 71-72 F. No probe reads 895. Spare PWM7 (`pwmchip2`) at 100 % puts nothing on either dew jack.
+- **LEDs on AraOS 2026-12-20:** `synlink:power` = the light in the power switch (heartbeat trigger by default), `synlink:guiding` = the front status LED on the right (front of the case, power-switch text upright). `synlink:sequencer` is the other front LED (not seen: broken off this unit's board).
+- ~~Which physical heater jack is which~~ **Metered on AraOS 2026-12-20:** port 11 (white, nearer the power input) = `pwmchip0` (PWM4), port 12 (black) = `pwmchip1` (PWM6). 100 % duty puts the supply voltage on the jack (12.56 V measured centre pin to ring), 0 % = 0 V. Polarity must be `normal` (the default after boot reads `inversed`), period 2 s like stock.
+- RJ12 (#8): UART0 / `ttyS0` per the stock mount software's settings; confirm with a mount, plus signalling levels / half-duplex. What UART9 is wired to.
 - Whether the spare PWM7 and the sensor-port GPIO3_C0 (`humidity-io`) are on a header/pads.
 
 ### CORRECTION 2026-12-19: sensor port #13 is ANALOG (SARADC ch2), not the digital pin

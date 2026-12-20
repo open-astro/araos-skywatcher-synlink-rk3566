@@ -1,0 +1,158 @@
+#!/bin/bash
+#
+# Sky-Watcher SynLink (RK3566) - install AraOS
+#
+# Writes the AraOS kernel boot image to p3 (boot) and the AraOS Debian rootfs
+# to p6 (rootfs), over the stock U-Boot's USB disk (UMS) mode. U-Boot, the
+# boot chain, oem and the SYNLINK data partition are never written.
+#
+#   1. checks both images, sets up the WiFi hotspot in a copy of the rootfs
+#   2. waits for the SynLink in Maskrom, switches it to USB disk mode,
+#      checks the partition layout is the stock SynLink one
+#   3. if there's no backup yet and the unit still runs the stock firmware,
+#      backs it up first (scripts/backup, same session) - your way back
+#   4. writes p3 and p6, reading each back to verify it
+#
+# Usage:
+#   sudo scripts/install [options]
+#
+# Options:
+#   --boot IMG         AraOS boot image   (default: ../synlink-image/synlink-boot-6.18.43.img)
+#   --rootfs IMG       AraOS rootfs image (default: ../synlink-image/synlink-rootfs.img)
+#   --backup-dir DIR   where backups live (default: <repo>/synlink-backup)
+#   --skip-backup      don't back up even if there's no backup (not recommended)
+#   --no-wifi          don't set up the WiFi hotspot (same as OPENASTRO_WIFI=no)
+#   --timeout SECS     how long to wait for the device each time (default 600)
+#   -y, --yes          don't ask for confirmation
+#   -h, --help         show this help
+#
+# WiFi hotspot (on by default, like the other OpenAstro boards): SSID
+# OpenAstro-XXXX, password 12345678, country US. Customize with
+# OPENASTRO_SSID / OPENASTRO_PSK / OPENASTRO_COUNTRY (see scripts/lib/wifi.sh).
+
+set -euo pipefail
+
+REPODIR="$(cd "$(dirname "$0")/.." && pwd)"
+BASEDIR="$(dirname "$REPODIR")"
+# shellcheck source=lib/synlink.sh
+. "$REPODIR/scripts/lib/synlink.sh"
+# shellcheck source=lib/wifi.sh
+. "$REPODIR/scripts/lib/wifi.sh"
+
+BOOT_IMG="$BASEDIR/synlink-image/synlink-boot-6.18.43.img"
+ROOTFS_IMG="$BASEDIR/synlink-image/synlink-rootfs.img"
+BACKUP_DIR="$REPODIR/synlink-backup"
+SKIP_BACKUP=0
+
+usage() { sed -n '/^# Usage:/,/^$/{s/^# \{0,1\}//;p}' "$0"; }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --boot)        BOOT_IMG="${2:?--boot needs a file}"; shift 2 ;;
+        --rootfs)      ROOTFS_IMG="${2:?--rootfs needs a file}"; shift 2 ;;
+        --backup-dir)  BACKUP_DIR="${2:?--backup-dir needs a directory}"; shift 2 ;;
+        --skip-backup) SKIP_BACKUP=1; shift ;;
+        --no-wifi)     export OPENASTRO_WIFI=no; shift ;;
+        --timeout)     TIMEOUT="${2:?--timeout needs seconds}"; shift 2 ;;
+        -y|--yes)      ASSUME_YES=1; shift ;;
+        -h|--help)     usage; exit 0 ;;
+        *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+need_root "$@"
+
+WORK=""; BACKUP_PARTIAL=""; ROOTFS_COPY=""
+cleanup() {
+    local rc=$?
+    [ -n "$BACKUP_PARTIAL" ] && rm -f "$BACKUP_PARTIAL"
+    [ -n "$ROOTFS_COPY" ] && rm -f "$ROOTFS_COPY"
+    [ -n "$WORK" ] && rm -rf "$WORK"
+    return $rc
+}
+trap cleanup EXIT
+trap 'echo; die "interrupted"' INT TERM
+
+echo
+echo "${BOLD}AraOS installer for the Sky-Watcher SynLink${RST}"
+
+# ------------------------------------------------------------ 1. images ---
+
+step "Checking the images"
+[ -f "$BOOT_IMG" ]   || die "boot image not found: $BOOT_IMG
+    Build it with scripts/build/synlink-boot-image.sh, or pass --boot."
+[ -f "$ROOTFS_IMG" ] || die "rootfs image not found: $ROOTFS_IMG
+    Build it with scripts/build/rootfs-setup.sh + rootfs-image.sh, or pass --rootfs."
+[ "$(head -c 8 "$BOOT_IMG")" = "ANDROID!" ] || die "$BOOT_IMG is not an Android boot image"
+[ "$(stat -L -c %s "$BOOT_IMG")" -le $((P3_SIZE * 512)) ] || die "$BOOT_IMG is larger than p3 (64 MiB)"
+[ "$(stat -L -c %s "$ROOTFS_IMG")" -le $((P6_SIZE * 512)) ] || die "$ROOTFS_IMG is larger than p6 (12 GiB)"
+[ "$(blkid -o value -s TYPE "$ROOTFS_IMG")" = ext4 ] \
+    && [ "$(blkid -o value -s LABEL "$ROOTFS_IMG")" = rootfs ] \
+    || die "$ROOTFS_IMG is not an AraOS rootfs (ext4 labelled 'rootfs')"
+ok "boot:   $BOOT_IMG ($(du -h "$BOOT_IMG" | cut -f1))"
+ok "rootfs: $ROOTFS_IMG ($(du -h "$ROOTFS_IMG" | cut -f1))"
+
+check_deps
+find_flashtool
+build_ums_loader
+
+# The WiFi profile goes into a copy, so the build output stays untouched.
+step "WiFi hotspot"
+COPY_DIR="$(pick_workdir "$ROOTFS_IMG")" || die "need ~4.5 GB free for a working copy of the rootfs (set TMPDIR)"
+ROOTFS_COPY="$(mktemp "$COPY_DIR/synlink-rootfs-XXXXXX.img")"
+cp --sparse=always "$ROOTFS_IMG" "$ROOTFS_COPY"
+configure_wifi_in_image "$ROOTFS_COPY" || die "WiFi setup failed; nothing was written."
+
+# ------------------------------------------------------- 2. the device ---
+
+enter_ums
+check_layout "$UMS_DEV"
+KIND="$(rootfs_kind "$UMS_DEV")"
+info "rootfs on the unit now: $KIND"
+
+# ------------------------------------------------------------ 3. backup ---
+
+# An existing backup only counts if it can really bring the stock firmware
+# back: stock rootfs inside, and it matches its .sha256 (find_stock_backup).
+if [ "$SKIP_BACKUP" = 1 ]; then
+    warn "--skip-backup: installing without a backup"
+elif EXISTING="$(find_stock_backup "$BACKUP_DIR")"; then
+    ok "verified stock backup kept: $(basename "$EXISTING") (not overwritten)"
+elif [ "$KIND" = stock ]; then
+    info "No verified stock backup in $BACKUP_DIR, and this unit runs the stock firmware."
+    info "Backing it up first: it is the only way back to stock."
+    mkdir -p "$BACKUP_DIR"
+    AVAIL_KB="$(df -Pk "$BACKUP_DIR" | awk 'NR==2{print $4}')"
+    [ "$AVAIL_KB" -ge $(( SYSTEM_SECTORS / 2 + 102400 )) ] \
+        || die "not enough space in $BACKUP_DIR for the backup (~13 GB); nothing was written."
+    do_backup "$UMS_DEV" "$BACKUP_DIR" 0
+else
+    warn "no verified stock backup in $BACKUP_DIR, and the unit is not running the stock firmware ($KIND)."
+    info "If you have a stock backup elsewhere, put it in $BACKUP_DIR first."
+    ask_yes "Install without a stock backup?" || die "stopped; nothing was written."
+fi
+
+# ------------------------------------------------------------- 4. write ---
+
+step "Ready to write AraOS"
+info "p3 boot   <- $(basename "$BOOT_IMG")"
+info "p6 rootfs <- $(basename "$ROOTFS_IMG") (+ WiFi settings)"
+info "U-Boot, oem and the SYNLINK data partition are not touched."
+ask_yes "Write AraOS to the SynLink now?" || die "stopped; nothing was written."
+
+step "Writing the kernel boot image to p3"
+write_verified "$BOOT_IMG" "$UMS_DEV" "$P3_START"
+step "Writing the AraOS rootfs to p6 (a few minutes)"
+write_verified "$ROOTFS_COPY" "$UMS_DEV" "$P6_START"
+
+leave_ums "$UMS_DEV"
+cat <<EOF
+
+${BOLD}AraOS is installed.${RST} After the power-cycle (first boot takes about a minute):
+
+  Hostname: openastro   (ssh astro@openastro.local)
+  User:     astro / astro   - change it:  passwd
+  WiFi:     hotspot as set above; or plug a USB Ethernet adapter into a USB-A port
+  USB-C:    the SYNLINK partition shows up as a read-only USB drive
+
+  Back to the stock firmware:  sudo scripts/restore-stock
+EOF

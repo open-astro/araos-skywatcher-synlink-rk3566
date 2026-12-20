@@ -5,3 +5,4 @@ synlink-backup/
 
 # rk-flashtool downloaded and built by scripts/backup
 .tools/
+__pycache__/

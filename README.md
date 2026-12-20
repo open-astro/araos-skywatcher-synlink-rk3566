@@ -4,7 +4,9 @@
 
 Support for the **Sky-Watcher SynLink Universal Astroimaging Controller** (SKU S30125, made by UMa) in AraOS.
 
-> **Status:** the port is in progress. What works today is the **stock firmware backup** described below. Take this backup before you try anything else on the device: Sky-Watcher doesn't publish a firmware image you can download, so your own backup is the only way back to stock.
+> **Status:** the port is in progress. AraOS (Debian 13, mainline Linux 6.18) boots on the SynLink with Ethernet, WiFi, Bluetooth, the LEDs and the USB-C storage gadget working. There are no release images yet: build them with `scripts/build/` (see [`hardware/synlink-rk3566/mainline/README.md`](hardware/synlink-rk3566/mainline/README.md)).
+>
+> **Back up the stock firmware first.** Sky-Watcher doesn't publish a firmware image you can download, so your own backup is the only way back to stock. `scripts/install` makes one for you if you haven't.
 
 | | |
 |---|---|
@@ -23,11 +25,11 @@ Full hardware notes: [`hardware/synlink-rk3566/inventory.md`](hardware/synlink-r
 
 ### How it works
 
-Every Rockchip chip has a built-in USB recovery mode called **Maskrom**. The SynLink board has two labeled test pads for it. Shorting them while the unit powers on puts it into Maskrom. A Linux computer then sends the chip a small loader over USB-C and copies the eMMC straight off the chip. This doesn't need a password, a network connection or the Sky-Watcher app.
+Every Rockchip chip has a built-in USB recovery mode called **Maskrom**. The SynLink board has two labeled test pads for it. Shorting them while the unit powers on puts it into Maskrom. A Linux computer then sends the chip a small loader over USB-C that tells the SynLink's own U-Boot to start in **USB disk mode**: the whole eMMC shows up on the computer as an ordinary USB disk, and the script copies it. This doesn't need a password, a network connection or the Sky-Watcher app. (Rockchip's usual maskrom tools can't do this on the SynLink: they stop at 32 MB. Details in [`tools/ums-bootmode/README.md`](tools/ums-bootmode/README.md).)
 
 The backup is **read-only**. Nothing on the SynLink is changed or erased.
 
-`scripts/backup` does all of it on its own: it installs what it needs, downloads and builds [rk-flashtool](https://github.com/open-astro/araos-zwo-asiair-plus-rk3568), waits for the device, reads it, verifies the copy and reboots the SynLink. You only do two things by hand: short the pads, and on a VM, connect the USB device to the VM when it appears.
+`scripts/backup` does all of it on its own: it installs what it needs, finds or builds [rk-flashtool](https://github.com/open-astro/araos-zwo-asiair-plus-rk3568), waits for the device, checks it's a SynLink with the stock partition layout, reads it and verifies the copy. You only do two things by hand: short the pads, and on a VM, connect the USB device to the VM when it appears.
 
 ### What gets backed up
 
@@ -117,31 +119,30 @@ As soon as the computer sees the device (USB ID `2207:350a`), the script carries
 
 ```
 ==> Waiting for the SynLink in Maskrom mode
-    OK device found in Maskrom
-==> Loading the SPL loader
-    OK loader sent - the device now restarts its USB connection
-    OK device back, eMMC answering
-==> Reading chip, eMMC and partition table
-    ...
-==> Reading 13G from the eMMC (about 6 min over USB 2.0)
+    OK Maskrom device found
+==> Switching it to USB disk (UMS) mode
+    loader sent; waiting for the USB disk (about 10 s)...
+    OK USB disk: /dev/sdb (59640 MiB)
+    OK stock SynLink partition layout
+==> Backing up the system region: 12592 MiB (rootfs on the unit: stock)
 ```
 
-On a VM, connect the device to the VM **both** times it appears. See [Using a VM](#using-a-vm).
+On a VM, connect the device to the VM **both** times it appears (once as "Fuzhou Rockchip", once as a USB disk). See [Using a VM](#using-a-vm).
 
-The read runs at about 40 MB/s, so the normal backup takes about **5 to 6 minutes** and `--full` about 25 minutes.
+The normal backup takes roughly **10 to 20 minutes** over USB 2.0, `--full` about an hour.
 
 ### Step 5: Done
 
-When it finishes, the script reboots the SynLink back into its normal firmware and prints where the backup is. By default it goes in `synlink-backup/` inside this folder:
+When it finishes, the script prints where the backup is and asks you to **power-cycle the SynLink** (unplug the 12 V power and plug it back in); it then boots its normal firmware. By default the backup goes in `synlink-backup/` inside this folder:
 
 ```
 synlink-backup/
-├── synlink-rk3566-system-20261219-1600.img            the backup
-├── synlink-rk3566-system-20261219-1600.img.sha256     its checksum
-└── synlink-rk3566-system-20261219-1600.img.info.txt   chip, eMMC and partition details
+├── 20261220-160000-synlink-system.img          the backup
+├── 20261220-160000-synlink-system.img.sha256   its checksum
+└── 20261220-160000-synlink-system.info.txt     what's in it, partition table
 ```
 
-Before it calls the backup done, the script checks that the image is exactly the right size and that it contains the same partition table as the device.
+Before it calls the backup done, the script checks that the image is the right size, that the rootfs in it is real (Rockchip's loaders pad unreadable areas with filler) and re-reads 8 chunks from the device to compare.
 
 Close the case. The SynLink works exactly as before.
 
@@ -149,7 +150,7 @@ Close the case. The SynLink works exactly as before.
 
 ```bash
 cd synlink-backup
-sha256sum -c synlink-rk3566-system-*.img.sha256
+sha256sum -c *-synlink-system.img.sha256
 ```
 
 ### Options
@@ -159,8 +160,8 @@ sudo scripts/backup [options]
 
   -o, --output DIR   where to write the backup (default: ./synlink-backup)
   --full             back up the whole eMMC (~62.5 GB), including your images
-  --no-reset         leave the SynLink in Maskrom when done
   --timeout SECS     how long to wait for the device each time (default 600)
+  -y, --yes          don't ask before backing up a unit that already runs AraOS
 ```
 
 To write straight to an external drive:
@@ -171,16 +172,46 @@ sudo scripts/backup --output /media/$USER/MyDrive/synlink-backup
 
 ---
 
+## Install AraOS
+
+> Tested on a real SynLink (2026-12-20): stock → backup → AraOS in one session, both partitions verified, AraOS booted in about 35 seconds with the hotspot up.
+
+```bash
+sudo scripts/install
+```
+
+It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and the AraOS Debian system to `rootfs` (p6). U-Boot, the rest of the boot chain, `oem` and your images in `SYNLINK` are left alone, so `scripts/restore-stock` can always put the stock firmware back.
+
+1. It checks the images (by default `../synlink-image/synlink-boot-6.18.43.img` and `../synlink-image/synlink-rootfs.img`, from `scripts/build/`) and sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, on 2.4 GHz channel 6 so every phone and laptop sees it (switch to 5 GHz and set your country in AlpacaBridge). Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
+2. It waits for Maskrom ([Step 4](#step-4-put-the-synlink-into-maskrom)) and switches the SynLink to USB disk mode, exactly as the backup does.
+3. **If there's no backup in `synlink-backup/` yet** and the unit still runs the stock firmware, it backs it up first, in the same session. An existing backup is never overwritten.
+4. It writes both partitions and reads each one back to verify it, then asks you to power-cycle the SynLink.
+
+After the first boot (about a minute): hostname `openastro`, user **astro / astro** (change it with `passwd`), `ssh astro@openastro.local` over Ethernet (a USB Ethernet adapter in a USB-A port) or the hotspot, and the `SYNLINK` partition shows up read-only over USB-C.
+
+```
+sudo scripts/install [options]
+
+  --boot IMG         AraOS boot image
+  --rootfs IMG       AraOS rootfs image
+  --backup-dir DIR   where backups live (default: ./synlink-backup)
+  --skip-backup      don't back up even if there's no backup (not recommended)
+  --no-wifi          don't set up the WiFi hotspot
+  -y, --yes          don't ask for confirmation
+```
+
+---
+
 ## Using a VM
 
-The backup works from a Linux VM, as long as the VM can take over the SynLink's USB connection. The catch is that the SynLink **connects twice**:
+The scripts work from a Linux VM, as long as the VM can take over the SynLink's USB connection. The catch is that the SynLink **connects twice**:
 
-1. when it enters Maskrom, and
-2. again a few seconds later, after the script sends it the loader. The chip restarts its USB connection at that point.
+1. when it enters Maskrom ("Fuzhou Rockchip", `2207:350a`), and
+2. again about 10 seconds later, after the script sends it the loader, as a USB disk (`2207:0010`).
 
 Each time, the VM software may hand the new device to the host computer instead of the VM. If that happens, the script waits and shows a reminder. Connect the device to the VM and the script picks it up again automatically.
 
-**VMware Fusion / Workstation:** when the "connect to host or VM" prompt appears, choose the Linux VM. If no prompt appears, go to **Virtual Machine → USB & Bluetooth** (Fusion) or **VM → Removable Devices** (Workstation) and connect **Fuzhou Rockchip Electronics**. Do this both times.
+**VMware Fusion / Workstation:** when the "connect to host or VM" prompt appears, choose the Linux VM. If no prompt appears, go to **Virtual Machine → USB & Bluetooth** (Fusion) or **VM → Removable Devices** (Workstation) and connect the Rockchip device. Do this both times.
 
 **VirtualBox:** add a USB device filter for **Vendor ID `2207`** in the VM's USB settings. The VM then grabs the device automatically both times. USB 2.0/3.0 support needs the VirtualBox Extension Pack.
 
@@ -197,21 +228,23 @@ On a Mac, the VM's USB controller needs to be USB 2.0 or 3.x (the VMware default
 
 ---
 
-## Restoring from the backup
+## Restore the stock firmware
 
-> **Not yet tested on a SynLink.** The steps below are the standard Rockchip restore. Use them only if the SynLink no longer boots.
-
-This writes your backup back over the start of the eMMC. Your images in the `SYNLINK` partition are left alone, because the normal backup doesn't include that area.
-
-1. Check the backup first: `sha256sum -c synlink-rk3566-system-*.img.sha256`
-2. Put the SynLink into Maskrom ([Step 4](#step-4-put-the-synlink-into-maskrom)).
-3. From the folder that holds `rk-flashtool`: a checkout of [araos-zwo-asiair-plus-rk3568](https://github.com/open-astro/araos-zwo-asiair-plus-rk3568) next to this one, or `.tools/rk-flashtool` if the script downloaded it:
+> Tested on a real SynLink (2026-12-20): AraOS → stock, both partitions verified, and the stock firmware booted normally afterwards.
 
 ```bash
-sudo ./rk-flashtool db blobs/rk356x_spl_loader_v1.23.114.bin
-# on a VM: connect the device to the VM again here
-sudo ./rk-flashtool wl 0 /path/to/synlink-rk3566-system-YYYYMMDD-HHMM.img
-sudo ./rk-flashtool rd
+sudo scripts/restore-stock
+```
+
+It takes the newest backup in `synlink-backup/` (or `--image FILE`), checks its sha256, that it holds the stock rootfs and the stock partition table, then puts the SynLink in USB disk mode and writes back the two partitions AraOS replaced, `boot` and `rootfs`, verifying each. With `--full` it writes the whole system region from the backup instead (for a unit whose other partitions were damaged). The `SYNLINK` partition with your images is never written.
+
+```
+sudo scripts/restore-stock [options]
+
+  --image FILE       backup image to restore (default: newest in --backup-dir)
+  --backup-dir DIR   where backups live (default: ./synlink-backup)
+  --full             restore the whole system region, not just boot + rootfs
+  -y, --yes          don't ask for confirmation
 ```
 
 ---
@@ -224,20 +257,20 @@ sudo ./rk-flashtool rd
 - Make sure it's pads **1 and 2** (the left end, the `MASKROOM` side).
 - On a VM, the device may have gone to the host. See [Using a VM](#using-a-vm).
 
-**"still waiting for the device to reconnect after the loader"**
-This is the second connection. On a VM, connect "Fuzhou Rockchip" to the VM again. On a real Linux machine, try another USB port or cable.
+**"still waiting for the SynLink USB disk (2207:0010)"**
+This is the second connection. On a VM, connect the Rockchip device to the VM again. On a real Linux machine, try another USB port or cable.
 
-**"the device is in Loader mode"**
-The SynLink started its stock bootloader instead of Maskrom, usually because the RECOVERY pads (3 and 4) were shorted. Power off and use pads 1 and 2.
+**"not a stock-layout SynLink eMMC; nothing was written"**
+The disk that appeared doesn't have the SynLink's partition table, so the script stops before touching it. Check that the right device is connected.
 
 **"not enough space"**
 Free some space or use `--output` to point at a disk with at least 14 GB free (63 GB for `--full`).
 
 **The read stops partway**
-The script deletes the incomplete file. Re-run `sudo scripts/backup`. If the SynLink is still in Maskrom with the loader running, the script picks up from there. Otherwise, enter Maskrom again.
+The script deletes the incomplete file. Re-run `sudo scripts/backup`. If the SynLink is still showing up as a USB disk, the script picks up from there. Otherwise, enter Maskrom again.
 
-**"Read Flash Info failed" when using rk-flashtool by hand**
-In Maskrom the chip can't read the eMMC until the loader has been sent with `db`. The script does this for you.
+**A write fails or doesn't verify**
+Nothing is lost: re-run the same script. U-Boot is never written by `install` or the default `restore-stock`, so the SynLink can always reach Maskrom and USB disk mode again.
 
 ---
 
