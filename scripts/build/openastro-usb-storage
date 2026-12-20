@@ -1,0 +1,76 @@
+#!/bin/sh
+# openastro-usb-storage: the SynLink USB-C port as a USB storage drive.
+#
+#   openastro-usb-storage start   build the configfs gadget and bind it
+#   openastro-usb-storage stop    unbind and tear it down
+#
+# Exports the SYNLINK data partition (the unit's capture store, mounted at
+# /mnt/data) to whatever the USB-C port is plugged into, the way the stock
+# firmware's otg.sh did: read-only and removable, so the host can copy images
+# off but can never write to a filesystem the unit itself has mounted. The
+# host sees the partition as it was when it read it; replug to refresh.
+#
+# Stock otg.sh does not work on the mainline kernel: it runs
+# "modprobe dwc3 dwc3-gadget ..." and gives up because dwc3 is built in.
+
+set -e
+
+G=/sys/kernel/config/usb_gadget/openastro
+PART=/dev/disk/by-partlabel/SYNLINK
+
+stop() {
+    [ -d "$G" ] || return 0
+    [ -s "$G/UDC" ] && echo "" > "$G/UDC" 2>/dev/null || true
+    rm -f "$G/configs/c.1/mass_storage.0"
+    rmdir "$G/configs/c.1/strings/0x409" "$G/configs/c.1" \
+          "$G/functions/mass_storage.0" "$G/strings/0x409" "$G" 2>/dev/null || true
+}
+
+start() {
+    [ -b "$PART" ] || { echo "openastro-usb-storage: $PART not found"; exit 1; }
+    modprobe libcomposite
+    modprobe usb_f_mass_storage
+    mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+    stop
+
+    i=0
+    while [ -z "$(ls /sys/class/udc 2>/dev/null)" ] && [ "$i" -lt 30 ]; do
+        sleep 1; i=$((i + 1))
+    done
+    UDC=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+    [ -n "$UDC" ] || { echo "openastro-usb-storage: no USB device controller"; exit 1; }
+
+    mkdir -p "$G"
+    cd "$G"
+    echo 0x1d6b > idVendor          # Linux Foundation
+    echo 0x0104 > idProduct         # Multifunction Composite Gadget
+    echo 0x0100 > bcdDevice
+    echo 0x0200 > bcdUSB
+    mkdir -p strings/0x409
+    echo "AraOS" > strings/0x409/manufacturer
+    echo "SynLink Storage" > strings/0x409/product
+    # Per-unit serial (eMMC CID), so a host can tell two units apart.
+    sn=$(cut -c1-16 /sys/block/mmcblk0/device/serial 2>/dev/null || true)
+    echo "${sn:-0000000000000000}" > strings/0x409/serialnumber
+
+    mkdir -p configs/c.1/strings/0x409
+    echo "Mass Storage" > configs/c.1/strings/0x409/configuration
+    echo 250 > configs/c.1/MaxPower
+
+    mkdir -p functions/mass_storage.0
+    echo 1 > functions/mass_storage.0/stall
+    echo 1 > functions/mass_storage.0/lun.0/removable
+    echo 1 > functions/mass_storage.0/lun.0/ro
+    echo 0 > functions/mass_storage.0/lun.0/cdrom
+    echo "$(readlink -f "$PART")" > functions/mass_storage.0/lun.0/file
+    ln -s functions/mass_storage.0 configs/c.1/
+
+    echo "$UDC" > UDC
+    echo "openastro-usb-storage: SYNLINK partition exported read-only on $UDC"
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop) stop ;;
+    *) echo "usage: openastro-usb-storage start|stop" >&2; exit 2 ;;
+esac
