@@ -325,8 +325,16 @@ configure_wifi_in_image() {
         echo ""
         echo "Without dnsmasq the hotspot will broadcast but clients can't get an"
         echo "IP address, so they won't be able to connect."
-        local ans
-        read -rp "Continue flashing anyway? [y/N] " ans
+        local ans=""
+        if [ "${ASSUME_YES:-0}" = 1 ]; then
+            # -y: the user asked not to be prompted. Carry on, loudly.
+            echo "WARNING: continuing without dnsmasq (-y given): the hotspot will hand out no IPs."
+            ans=y
+        elif [ -t 0 ]; then
+            read -rp "Continue flashing anyway? [y/N] " ans || ans=""
+        else
+            echo "No terminal to ask on, so not continuing (run with -y to continue anyway)."
+        fi
         case "$ans" in
             [yY]*) ;;
             *) echo "Aborted WiFi setup."; return 1 ;;

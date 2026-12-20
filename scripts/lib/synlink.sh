@@ -301,8 +301,11 @@ write_verified() {
         skip=$((skip * 512)) seek=$((seek * 512)) count="$bytes" conv=fsync,notrunc status=progress \
         || die "write to $dev failed"
     sync
-    echo 3 > /proc/sys/vm/drop_caches
-    got="$(dd if="$dev" bs=4M iflag=skip_bytes,count_bytes skip=$((seek * 512)) count="$bytes" status=none | sha256sum | cut -c1-64)"
+    # Best effort: drop the page cache so the read-back comes from the disk.
+    # Not allowed everywhere (containers, hardened kernels); O_DIRECT below
+    # gets past the cache either way.
+    { echo 3 > /proc/sys/vm/drop_caches; } 2>/dev/null || true
+    got="$(dd if="$dev" bs=4M iflag=direct,skip_bytes,count_bytes skip=$((seek * 512)) count="$bytes" status=none | sha256sum | cut -c1-64)"
     [ "$want" = "$got" ] || die "verify FAILED at sector $seek of $dev: wrote $want, read back $got"
     ok "written and verified (sha256 ${want:0:16}...)"
 }
