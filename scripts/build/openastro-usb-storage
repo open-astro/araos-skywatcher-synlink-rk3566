@@ -27,6 +27,8 @@ stop() {
 }
 
 start() {
+    # The unit waits for the device; this covers a slow udev all the same.
+    for _ in $(seq 1 20); do [ -b "$PART" ] && break; sleep 0.5; done
     [ -b "$PART" ] || { echo "openastro-usb-storage: $PART not found"; exit 1; }
     modprobe libcomposite
     modprobe usb_f_mass_storage

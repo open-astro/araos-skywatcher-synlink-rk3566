@@ -397,6 +397,11 @@ install -m 755 "$REPODIR/scripts/build/openastro-usb-storage" \
 cat > "$ROOTFS/etc/systemd/system/openastro-usb-storage.service" << 'EOF'
 [Unit]
 Description=OpenAstro: USB-C storage drive (SYNLINK partition, read-only)
+# Wait for udev's by-partlabel link: /mnt/data is nofail, so local-fs.target
+# alone doesn't order this after the SYNLINK partition appears (lost the race
+# on a warm reboot, 2026-12-20).
+Wants=dev-disk-by\x2dpartlabel-SYNLINK.device
+After=dev-disk-by\x2dpartlabel-SYNLINK.device
 After=systemd-modules-load.service systemd-udevd.service local-fs.target
 
 [Service]
