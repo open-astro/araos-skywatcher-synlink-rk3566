@@ -84,7 +84,7 @@ expected. Rollback: the stock p3 extracted from the UMS capture.
 | LEDs | `synlink:power` heartbeat, `synlink:guiding`, `synlink:sequencer` |
 | USB-A | Cypress hub 04b4:6500 (5 Gb/s) + 04b4:6502, AX88179 USB Ethernet working |
 | USB-C | UDC `fcc00000.usb`, configfs NCM gadget came up |
-| WiFi | brcmfmac, firmware 7.45.96.27, scan sees 2.4 + 5 GHz. Hotspot works on 2.4 GHz only (channel 6): a 5 GHz AP comes up but clients never see it (no clm_blob for the AP6256 yet; the stock vendor driver does 5 GHz) |
+| WiFi | brcmfmac, firmware 7.45.96.27 (CLM built in; the clm_blob warning is harmless), scan sees 2.4 + 5 GHz. 5 GHz hotspot on channel 36 works **only with the stock nvram `ccode=DE`**: under `ccode=US` (rev 0) the firmware never beacons on 5 GHz and the hotspot is invisible. The user's country goes to the kernel regdom instead |
 | Bluetooth | hci_uart serdev, BCM4345C5 patched, BT 5.0, UP RUNNING |
 
 Fixed along the way (first two boots): USB2 PHY host ports were disabled (hub

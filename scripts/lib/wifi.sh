@@ -85,11 +85,9 @@ _wifi_write_profile() {
     mkdir -p "$dir"
     # mode=ap makes wlan0 a hotspot; ipv4 method=shared runs DHCP + NAT so
     # clients get an address (172.24.1.x) and reach the unit at 172.24.1.1.
-    # The 172.24.1.1/24 pin matches the other OpenAstro boards. The SynLink
-    # uses 2.4 GHz channel 6, not the other boards' 5 GHz channel 36: with
-    # mainline brcmfmac and no clm_blob for the AP6256, a 5 GHz AP reports
-    # "activated" but is never seen by clients (tested 2026-12-20); on
-    # channel 6 it is. priority -10 keeps a future client-mode connection preferred;
+    # 5 GHz channel 36 and the 172.24.1.1/24 pin match the other OpenAstro
+    # boards (5 GHz needs the stock nvram ccode, see below). priority -10
+    # keeps a future client-mode connection preferred;
     # autoconnect-retries=0 means "retry forever" in NetworkManager (not "no
     # retries"), so the AP profile stays an always-available fallback.
     cat > "$dir/openastro-ap.nmconnection" << EOF
@@ -105,8 +103,8 @@ interface-name=wlan0
 [wifi]
 mode=ap
 ssid=$ssid
-band=bg
-channel=6
+band=a
+channel=36
 
 [wifi-security]
 key-mgmt=wpa-psk
@@ -144,21 +142,13 @@ EOF
 wifi.country=$country
 EOF
         fi
-        # The bcmdhd firmware applies its own country from the nvram ccode=
-        # line, independent of the kernel regdom - keep both in sync or the
-        # radio may disallow channels the user's market permits (the stock
-        # nvram ships ccode=DE; see AlpacaBridge docs/rk3568-image-notes.md).
-        local nv
-        for nv in "$mnt/lib/firmware/nvram_ap6256.txt" \
-                  "$mnt/vendor/etc/firmware/nvram_ap6256.txt" \
-                  "$mnt/vendor/etc/firmware/nvram.txt"; do
-            if [ -f "$nv" ]; then
-                sed -i "s/^ccode=.*/ccode=$country/" "$nv" || return 1
-            fi
-        done
+        # The nvram ccode= line is deliberately NOT changed on the SynLink.
+        # Its AP6256 firmware (7.45.96.27, CLM built in) only listens on
+        # 5 GHz under ccode=US (rev 0): a 5 GHz hotspot reports "activated"
+        # but sends no beacons. The stock ccode=DE beacons on channel 36
+        # (tested 2026-12-20), and is what the stock firmware ships. The
+        # kernel regdom above still limits channels to the user's country.
     fi
-    # Explicit: the loop's last test (a /vendor path absent on mainline-only
-    # images like the SynLink's) would otherwise become the return value.
     return 0
 }
 
@@ -266,8 +256,7 @@ configure_wifi_in_image() {
     fi
 
     # Two ASCII letters only (ISO 3166-1 alpha-2): anything else would be
-    # rejected by the regdb anyway, and sed-active characters would corrupt
-    # the ccode= substitution below.
+    # rejected by the regdb anyway.
     local country="${OPENASTRO_COUNTRY:-US}"
     if [[ "$country" =~ ^[A-Za-z]{2}$ ]]; then
         country="${country^^}"

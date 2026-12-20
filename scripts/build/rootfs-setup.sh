@@ -371,9 +371,9 @@ mkdir -p "$FW/brcm"
 install -m 644 "$STOCKMNT/lib/firmware/fw_bcm43456c5_ag.bin"   "$FW/fw_bcm43456c5_ag.bin"
 install -m 644 "$STOCKMNT/lib/firmware/nvram_ap6256.txt"       "$FW/nvram_ap6256.txt"
 install -m 644 "$STOCKMNT/lib/firmware/bcm_bt/BCM4345C5.hcd"   "$FW/BCM4345C5.hcd"
-# The stock nvram says ccode=DE (no 5 GHz ch 149-165). Default to US like the
-# other OpenAstro images; the user picks the real country in AlpacaBridge.
-sed -i 's/^ccode=.*/ccode=US/' "$FW/nvram_ap6256.txt"
+# Keep the stock nvram as is, ccode=DE included: under ccode=US (rev 0) this
+# firmware never beacons on 5 GHz, so the 5 GHz hotspot is invisible. The
+# country the user picks goes to the kernel regdom (cfg80211), not the nvram.
 for n in brcmfmac43456-sdio "brcmfmac43456-sdio.$DT_COMPAT"; do
     ln -sf ../fw_bcm43456c5_ag.bin "$FW/brcm/$n.bin"
     ln -sf ../nvram_ap6256.txt     "$FW/brcm/$n.txt"
