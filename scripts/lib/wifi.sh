@@ -311,8 +311,13 @@ configure_wifi_in_image() {
     [ $rc -eq 0 ] && { _wifi_ensure_dnsmasq "$mnt" || dns_failed=1; }
 
     sync
-    umount "$mnt" 2>/dev/null
-    rmdir "$mnt" 2>/dev/null
+    # Guarded like the steps above: a busy mount must turn into an error
+    # return, not end the caller (scripts/install runs set -e).
+    if ! umount "$mnt" 2>/dev/null; then
+        sleep 1
+        umount "$mnt" 2>/dev/null || { echo "ERROR: could not unmount $mnt"; rc=1; }
+    fi
+    rmdir "$mnt" 2>/dev/null || true
 
     if [ $rc -ne 0 ]; then
         echo "ERROR: failed to write the WiFi profile into the image."

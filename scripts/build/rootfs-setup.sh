@@ -80,7 +80,7 @@ for i in range(n):
     if e[56:128].decode('utf-16-le').rstrip('\0') == 'rootfs':
         print(*struct.unpack_from('<QQ', e, 32)); break
 PY
-)
+) || true   # no output (no rootfs entry): read hits EOF; the check below explains
 [ -n "${P_FIRST:-}" ] || { echo "ERROR: no 'rootfs' partition in $STOCK_SYSTEM_IMG"; exit 1; }
 STOCKMNT="$(mktemp -d /tmp/synlink-stock-rootfs.XXXXXX)"
 STOCKLOOP="$(/usr/sbin/losetup -f --show -r -o $((P_FIRST * 512)) \
@@ -148,6 +148,10 @@ mkdir -p "$ROOTFS/mnt/data"
 chroot "$ROOTFS" /bin/bash -c "echo 'en_US.UTF-8 UTF-8' > /etc/locale.gen && locale-gen"
 
 # --- Root password + user ---
+# Fleet defaults, the same on every AraOS image (astro/astro, in sudo; root
+# password astro with SSH root login off, see sshd below). Changing them, e.g.
+# a forced first-boot password change, is a fleet-wide decision, not a
+# SynLink one. Users change the password with passwd.
 chroot "$ROOTFS" /bin/bash -c "echo 'root:astro' | chpasswd"
 chroot "$ROOTFS" /bin/bash -c "id astro >/dev/null 2>&1 || useradd -m -s /bin/bash -G sudo astro"
 chroot "$ROOTFS" /bin/bash -c "echo 'astro:astro' | chpasswd"
