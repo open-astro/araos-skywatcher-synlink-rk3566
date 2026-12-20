@@ -5,16 +5,19 @@ Source of truth: the stock device tree, pulled from the `boot` FIT on
 `VUIOT DXZ V10 Board`, `rockchip,rk3566`. Config options are in
 [`synlink.config`](synlink.config), same format as the ASIAIR Plus `asiair.config`.
 
-Stock kernel is **5.10.226** (Rockchip BSP), Ubuntu 22.04 userland, `verifiedbootstate=orange` (unlocked). A **mainline device tree** (`rk3566-synlink.dts`, on top of `rk3566.dtsi`) has
-to be written from the stock one; the stock DTB is a Rockchip 4.19/5.10 BSP tree
-and won't boot a mainline kernel as is.
+Stock kernel is **5.10.226** (Rockchip BSP), Ubuntu 22.04 userland, `verifiedbootstate=orange` (unlocked). The stock DTB is a Rockchip BSP tree
+and won't boot a mainline kernel as is, so AraOS has its own mainline device tree:
+[`mainline/rk3566-synlink.dts`](mainline/rk3566-synlink.dts) (on top of
+`rk3566.dtsi`). See [`mainline/README.md`](mainline/README.md) for the build.
 
 ## Boot chain
 
 - The stock vendor U-Boot (2017.09) can stay. Its control DT has **no signature
   key**, and secure boot is not fused in OTP (maskrom took Rockchip's unsigned
-  loader), so it should boot an unsigned kernel FIT. **Confirm on the first test
-  flash** with the backup at hand.
+  loader). Its `bootcmd` is `boot_android ${devtype} ${devnum};boot_fit;bootrkp;...`,
+  so an unsigned **Android v0 boot image** in p3 is tried *before* the signed
+  stock FIT. AraOS uses that (same format as the ASIAIR Plus). **Confirmed on
+  hardware 2026-12-19.**
 - Stock bootargs: `console=ttyFIQ0 root=PARTUUID=614e0000-0000 rw rootwait`.
   Mainline has no FIQ debugger: use `console=ttyS2,1500000n8`.
 
