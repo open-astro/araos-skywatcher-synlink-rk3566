@@ -30,7 +30,8 @@
 #   -h, --help         show this help
 #
 # Environment overrides:
-#   RKFLASHTOOL_DIR    use this rk-flashtool checkout instead of finding one
+#   RKFLASHTOOL_DIR    use this rk-flashtool checkout (the araos-zwo-asiair-plus-rk3568
+#                      repo) instead of finding one
 #   RKFLASHTOOL_REPO   git URL to clone rk-flashtool from
 #   SYNLINK_LOADER     use this SPL loader .bin instead of rk-flashtool's blob
 #
@@ -38,7 +39,7 @@
 
 set -euo pipefail
 
-RKFLASHTOOL_REPO="${RKFLASHTOOL_REPO:-https://github.com/open-astro/rk-flashtool.git}"
+RKFLASHTOOL_REPO="${RKFLASHTOOL_REPO:-https://github.com/open-astro/araos-zwo-asiair-plus-rk3568.git}"
 LOADER_NAME="rk356x_spl_loader_v1.23.114.bin"
 DATA_PARTITION="SYNLINK"          # user-data partition skipped unless --full
 SECTOR=512
@@ -128,7 +129,7 @@ ok "build tools, libusb, git, python3"
 step "Finding rk-flashtool"
 TOOLDIR=""
 for d in "${RKFLASHTOOL_DIR:-}" \
-         "$(dirname "$REPODIR")/araos-rk-flashtool" \
+         "$(dirname "$REPODIR")/araos-zwo-asiair-plus-rk3568" \
          "$(dirname "$REPODIR")/rk-flashtool" \
          "$REPODIR/.tools/rk-flashtool"; do
     [ -n "$d" ] && [ -f "$d/autogen.sh" ] && { TOOLDIR="$d"; break; }

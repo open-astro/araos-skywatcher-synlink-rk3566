@@ -27,7 +27,7 @@ Every Rockchip chip has a built-in USB recovery mode called **Maskrom**. The Syn
 
 The backup is **read-only**. Nothing on the SynLink is changed or erased.
 
-`scripts/backup` does all of it on its own: it installs what it needs, downloads and builds [rk-flashtool](https://github.com/open-astro/rk-flashtool), waits for the device, reads it, verifies the copy and reboots the SynLink. You only do two things by hand: short the pads, and on a VM, connect the USB device to the VM when it appears.
+`scripts/backup` does all of it on its own: it installs what it needs, downloads and builds [rk-flashtool](https://github.com/open-astro/araos-zwo-asiair-plus-rk3568), waits for the device, reads it, verifies the copy and reboots the SynLink. You only do two things by hand: short the pads, and on a VM, connect the USB device to the VM when it appears.
 
 ### What gets backed up
 
@@ -60,8 +60,8 @@ Add `--full` to copy the whole 62.5 GB eMMC, including your images.
 ### Step 1: Get the scripts
 
 ```bash
-git clone https://github.com/open-astro/araos-skywatcher-synlink.git
-cd araos-skywatcher-synlink
+git clone https://github.com/open-astro/araos-skywatcher-synlink-rk3566.git
+cd araos-skywatcher-synlink-rk3566
 ```
 
 ### Step 2: Open the case and find the pads
@@ -205,7 +205,7 @@ This writes your backup back over the start of the eMMC. Your images in the `SYN
 
 1. Check the backup first: `sha256sum -c synlink-rk3566-system-*.img.sha256`
 2. Put the SynLink into Maskrom ([Step 4](#step-4-put-the-synlink-into-maskrom)).
-3. From the `rk-flashtool` folder (next to this one, or in `.tools/rk-flashtool` if the script downloaded it):
+3. From the folder that holds `rk-flashtool`: a checkout of [araos-zwo-asiair-plus-rk3568](https://github.com/open-astro/araos-zwo-asiair-plus-rk3568) next to this one, or `.tools/rk-flashtool` if the script downloaded it:
 
 ```bash
 sudo ./rk-flashtool db blobs/rk356x_spl_loader_v1.23.114.bin
