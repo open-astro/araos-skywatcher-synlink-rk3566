@@ -352,3 +352,180 @@ partition was empty — unit was factory-fresh — so it was skipped).
 
 Next: loop-mount rootfs (offset 360448*512 = 0x2B000000) to map the OS, kernel,
 DTB, INDIGO/unigo agent, and the OTA + factory-reset (`synlink.txt`) logic.
+
+## Factory backup is INCOMPLETE - loader read cap (found 2026-12-19)
+
+The 2026-12-19 maskrom backup is only good for its **first 32 MiB**. Every read
+at or past LBA `0x10000` came back as `0xCC` filler while `rl` reported success
+(12,560 of 12,592 MiB are `0xCC`). The host zeroes its buffer before each read,
+so the filler comes from the device: the loader's usbplug answers but doesn't
+serve those sectors. Same symptom the ASIAIR Plus hit in Loader mode.
+
+| Region | LBA | In the backup? |
+|--------|-----|----------------|
+| GPT + idbloader (DDR V1.13 + SPL) | 0..16383 | yes |
+| uboot (FIT: U-Boot + ATF + OP-TEE) | 16384..24575 | yes |
+| misc | 24576..32767 | yes |
+| boot - first 16 MiB (FIT header + **DTB** + start of kernel) | 32768..65535 | yes |
+| boot - rest of kernel + resource | 65536..163839 | **no** |
+| recovery, backup, rootfs, oem | 163840..25788415 | **no** |
+
+- The loader used (`rk356x_spl_loader_v1.23.114.bin`) already holds rkbin's
+  newest public usbplug, **v1.17** (byte-identical), with the **RK3568** 1560 MHz
+  DDR blob. A fresh rkbin loader would not change the reader.
+- Next try: loaders with older rkbin usbplugs (v1.16, v1.14, v1.10, v1.05), probed
+  one by one past LBA 65536 before any full read. `scripts/backup` now refuses to
+  start unless the rootfs superblock reads as ext4, and refuses an image that has
+  `0xCC` MiBs.
+- Fallback: the vendor U-Boot console on UART2 (see below) - `ums`/`rockusb`
+  from U-Boot, or the booted system.
+- Maskrom took Rockchip's unsigned public loader, so **secure boot is not fused**:
+  we can replace the whole boot chain. (The kernel FIT is signed with an RSA
+  key named `dev`, but that's U-Boot's check, and it's U-Boot we replace.)
+
+## Hardware map from the stock device tree (2026-12-19)
+
+From the DTB inside the `boot` FIT (sha256 matches the FIT's signed hash).
+Model string **`VUIOT DXZ V10 Board`**, compatible `rockchip,rk3566`, vendor
+Rockchip BSP kernel (FIT: fdt + kernel 38 MB uncompressed + resource). Boot chain
+is the Rockchip vendor stack: DDR V1.13, vendor U-Boot (next-dev, with rockusb
+and fastboot), ATF, OP-TEE. bootargs `console=ttyFIQ0 root=PARTUUID=614e0000-0000`.
+
+| Function | Hardware | Pins / node |
+|----------|----------|-------------|
+| Debug console | UART2 m0, **1,500,000 baud** (fiq-debugger, ttyFIQ0) | GPIO0_D0 / GPIO0_D1 - test pads _TBD_ |
+| Mount serial (RJ12 #8) - probable | UART9 m1 | GPIO4_C5 / GPIO4_C6 |
+| Other UART (sensor port or MCU?) | UART0 with RTS/CTS | GPIO0_C0/C1, RTS GPIO0_C4, CTS GPIO0_C7 |
+| BT (AP6256) | UART1 m0 + RTS/CTS | GPIO2_B3/B4; reset GPIO2_B7, wake GPIO2_C1, host-wake GPIO2_C0 |
+| WiFi (AP6256, `ap6256`) | SDMMC1 (SDIO, 4-bit, SDR104) | enable GPIO2_B1 (act-low pwrseq), host-wake GPIO2_B2 |
+| Dew heaters #11/#12 + one spare | **PWM4, PWM6, PWM7** enabled, no kernel consumer (userspace sysfs PWM) | GPIO0_C3, GPIO0_C5, GPIO0_C6 |
+| Sensor port #13 | custom pin group **`humidity-io`**, no kernel consumer - looks like a single-wire temp/humidity probe (DHT/AM2302-style) | **GPIO3_C0** |
+| 12 V input voltage | SARADC (`rk3568-saradc`, vref LDO7); ch0 = recovery key | channel _TBD_ (live) |
+| LEDs (gpio-leds) | led1 heartbeat (power), led2 timer, led3 on | GPIO3_B1, GPIO3_B2, GPIO3_B5 (all active-low) |
+| USB hub power | `vcc-usb-hub` fixed regulator | enable GPIO0_A6 |
+| USB 3 host (Cypress hub) | dwc3@fd000000 host + naneng combphy | - |
+| USB-C #7 | dwc3@fcc00000 **OTG**, high-speed | - |
+| Recovery key | adc-keys on SARADC ch0 | the RECOVERY pads |
+| PMIC | RK809 @ i2c0 0x20; RK8603 CPU regulator @ 0x43 | - |
+| eMMC | sdhci@fe310000 | - |
+| microSD | SDMMC0 is **enabled** in the DT (with card-detect) though no slot is documented - possibly unpopulated pads | _TBD_ |
+| Temps | tsadc (SoC + GPU) | `CPU_TEMP` in unigo |
+
+Not in the DT: anything switching the four 12 V outputs. Unless the unigo agent
+drives a raw GPIO, they are always on. The stock software is still catching up
+with the hardware (the sensor port is "reserved for future expansion", the
+third PWM is unused by the app), so our image can expose what's wired.
+
+## Driver & runtime map - VERIFIED ON THE UNIT (2026-12-19)
+
+Captured over SSH from the running stock unit (firmware 1.0.6, kernel **5.10.226**,
+`PRETTY_NAME="SynLink Custom System"`, Ubuntu 22.04 userland). `/proc/cmdline`:
+`...androidboot.mode=normal androidboot.verifiedbootstate=orange rw rootwait
+earlycon=uart8250,mmio32,0xfe660000 console=ttyFIQ0 root=PARTUUID=614e0000-0000`.
+`verifiedbootstate=orange` = unlocked; the board boots an unsigned kernel.
+
+The stock hardware control is **userspace shell**, not a kernel driver: UMa's
+`/home/unigo/apps_a/utility.sh` pokes sysfs. That file is the authoritative pin map;
+copies of all the scripts are in `../../../SynLink/analysis/live/` (not committed).
+So AraOS needs only the standard mainline drivers below + our own helpers; no vendor
+kernel module is required for any of the astro I/O.
+
+### eMMC partition map (live `mmcblk0`, matches the GPT)
+
+| dev | size | role | mount |
+|-----|------|------|-------|
+| mmcblk0p1 | 4M | uboot (FIT: U-Boot+ATF+OP-TEE) | - |
+| mmcblk0p2 | 4M | misc | - |
+| mmcblk0p3 | 64M | boot (FIT: kernel+DTB+resource) | - |
+| mmcblk0p4 | 64M | recovery | - |
+| mmcblk0p5 | 32M | backup | - |
+| mmcblk0p6 | 12G | **rootfs** ext4 `linuxroot` | `/` |
+| mmcblk0p7 | 128M | **oem** ext4 (holds `/mnt/uma/factory.tar.gz`) | `/mnt/uma` |
+| mmcblk0p8 | 45.9G | **SYNLINK** exfat (capture store = "idisk") | `/mnt/idisk` |
+
+### Confirmed hardware mapping (resolves the DT TBDs)
+
+| Function | How stock drives it | Confirmed detail |
+|----------|--------------------|------------------|
+| **Input voltage (12 V)** | SARADC IIO `in_voltage1_raw`, shared `in_voltage_scale` (=1.7578125 mV, i.e. 1.8 V / 1024) | `V = raw × scale/1000 × 16.0376`. Live: raw 455 → **12.8 V**. Divider ratio **16.0376**, 10-bit (ADC_MAX 1024) |
+| **Ambient temperature** | SARADC `in_voltage2_raw` + NTC math | NTC 10 kΩ, **β=3950**, R25=10 kΩ: `Rntc = 10000·adc/(1024-adc)`. Live raw 895 → open/implausibly cold ⇒ **no NTC fitted on this unit** (matches `AMB_TEMP≈-14`) |
+| **Dew heater PWM** | `pwmchip1` (=PWM6, fe6e0020) and `pwmchip0` (=PWM4, fe6e0000) | `PWM_PERIOD_NS = 2,000,000,000` ⇒ **0.5 Hz**, duty 0-100 %. Only **two** channels are driven; `pwmchip2`/PWM7 exists but the CLI rejects it ⇒ **spare heater channel** |
+| **LEDs** | `/sys/class/leds/led1\|led2\|led3` triggers | **led1 = Power** (GPIO3_B1, heartbeat/on=error/off), **led2 = Guiding** (GPIO3_B2, timer/heartbeat), **led3 = Sequencer** (GPIO3_B5) |
+| **SoC temp** | `thermal_zone0/temp` (tsadc) | /1000 °C |
+| **Recovery key** | SARADC `in_voltage0` (adc-keys), idle raw ~1023 | the RECOVERY pads |
+| WiFi | `brcmfmac` (built-in), SDIO on mmc1 | `wlan0`, AP mode hotspot is the default; chip AP6256 (BCM43456) |
+| Bluetooth | `hci_uart`/`btbcm` **serdev**, built-in | `hci0` Bus: UART, up at boot - the mainline `brcm,bcm4345c5` serdev path works |
+| USB-A 3.0 ×4 | **two Cypress hubs**: `04b4:6500` (USB3, 5 Gbps) + `04b4:6502 CY4609` (USB2 companion) | behind dwc3 host + combo PHY |
+| USB-C #7 | **USB gadget** (`otg.sh`→configfs `g1`): `mass_storage.0` **ro + removable**, idVendor 0x1d6b / idProduct 0x0104 | modules `libcomposite usb_f_mass_storage usb_f_acm`; LUN file left empty, swapped to signal media-change |
+| USB Ethernet | `ax88179_178a` (and present kernel has it) | tested with an AX88179 dongle = `eth0` |
+| Kernel modules | 174 `.ko` present, but wifi/BT/PWM/SARADC are **built-in** (`modules.builtin`) | monolithic enough to boot headless with nothing loaded |
+
+### "Factory reset" (`synlink.txt`) - it is NOT an image reflash
+
+`unigo-restore.service` → `/home/unigo/.uma/restore.sh monitor` watches `/mnt/edisk`
+(a USB stick) for **`synlink.txt`**; `wifi.txt` is handled by `wifi-reset.sh`. On
+`synlink.txt` it extracts `/mnt/uma/factory.tar.gz` (or `factory-update.tar.gz` off
+the stick) into `apps_a` and reinstalls `unigo.deb` + `astrometry.deb` - an
+**application-level** restore, leaving the partition layout and rootfs OS intact.
+So it is irrelevant to an AraOS flash (we replace p6 wholesale); we only need to not
+be surprised by it.
+
+### DC power outputs (4× 12 V jacks)
+
+No GPIO/regulator for them in the DT and no switch in `utility.sh` or the INDIGO
+`unigo` agent ⇒ **always on, not switchable** (confirmed: nothing toggles them).
+
+### What still needs a meter (not knowable from software)
+
+- Which physical heater jack (#11 vs #12) is `pwmchip0` vs `pwmchip1`.
+- RJ12 (#8) UART identity (DT says UART9) and signalling levels / half-duplex.
+- Whether the spare PWM7 and the sensor-port GPIO3_C0 (`humidity-io`) are on a header/pads.
+
+### CORRECTION 2026-12-19: sensor port #13 is ANALOG (SARADC ch2), not the digital pin
+
+Confirmed on the unit: plugging a **10 kOhm NTC temperature probe** (3.5 mm TRS)
+into port #13 drives **SARADC `in_voltage2_raw`** to a steady **511** at ~25 C -
+mid-scale for a 10 k NTC with a 10 k top resistor - and UMa's
+`utility.sh get-amb-temperature` reads **25.1 C**. So:
+
+- **Port #13 = the ambient NTC temperature jack = SARADC channel 2** (what UMa calls
+  "ambient"). It is the exact input described in the driver map above (`in_voltage2`,
+  10 k / beta 3950 NTC math). A standard **10 k NTC thermistor probe works now, on
+  stock**, and will work on AraOS with `ROCKCHIP_SARADC` + the same NTC formula - no
+  special driver.
+- **Known-good probe (verified on the unit):** the **QHY QFocuser** temperature
+  probe reads correctly - steady raw 511 = 25.1 C, i.e. a 10 kOhm NTC at mid-scale.
+  Use it or any plain 2-wire 10 kOhm NTC probe. Probes that did NOT work in testing:
+  an Optec FocusLynx (TMP04 digital) probe, and two other 3.5 mm probes that read as
+  open (raw ~890) - different thermistor value or TRS wiring.
+- The digital **GPIO3_C0 (`humidity-io`)** line is a *separate* signal (a humidity
+  data line), NOT the temperature jack. It stayed dead-static LOW through all probe
+  tests, so it is unused/unpopulated here. The earlier "port #13 = GPIO3_C0" reading
+  was wrong.
+- The **Optec FocusLynx (TMP04)** probe still does not work: it is a digital
+  duty-cycle sensor needing 4.5-7 V, not a 10 k NTC, so on the analog jack it just
+  pulls ch2 around erratically (the 828-890 bounce) instead of reading. Use a plain
+  **2-wire 10 k NTC thermistor probe** instead.
+
+### Sensor port #13 - probed 2026-12-19 (GPIO3_C0 = gpio-112)
+
+- Single digital data line, DT pin group **`humidity-io`** (GPIO3_C0), pull-none.
+  **Stock kernel 5.10.226 has NO driver** for it: no `w1-gpio`, `w1_therm`,
+  `wire`, `dht11` or `iio_hwmon` (neither module nor built-in), and nothing binds
+  the pin. The manual's "reserved for future expansion" is literal - UMa wired the
+  pin and shipped no software. So **no probe reads on stock, whatever its type**.
+- The name `humidity-io` + a single 3.3 V-domain GPIO ⇒ the port is almost
+  certainly intended for a **DHT-style single-wire humidity/temp sensor** (DHT22/
+  AM2302) or possibly 1-Wire (DS18B20). AraOS `synlink.config` already enables
+  `dht11` + `w1-gpio`/`w1_therm` for this pin.
+- **Tested an Optec FocusLynx temperature probe** (optecinc.us/products/17560; the
+  #19539 kit family) = Analog Devices **TMP04** digital sensor (duty-cycle square
+  wave, open-collector, needs 4.5-7 V), **3.5 mm TRS** (3-contact) plug. Plugged
+  into #13: GPIO3_C0 read a **dead static LOW** - 500,032 samples @ ~333 kHz, zero
+  transitions. The probe is **not powered / not electrically matched** by this port
+  (TMP04 wants 4.5-7 V; port is 3.3 V-domain and a different pinout), and its TMP04
+  duty-cycle protocol is neither DHT nor 1-Wire. **Verdict: Optec TMP04 probe is the
+  wrong sensor for this jack.**
+- **Still need a meter** (nothing plugged): the connector type of #13 and whether
+  any contact carries a supply rail (3.3 V? 5 V?) and its tip/ring/sleeve pinout.
+  That decides which sensor (DHT22 vs DS18B20) to wire, and to which contacts.

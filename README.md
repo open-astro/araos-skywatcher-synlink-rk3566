@@ -107,7 +107,7 @@ The first run installs build tools and builds rk-flashtool, which takes about a 
 
 1. **Short pads 1 and 2** with the tweezers and hold them there.
 2. While holding, **turn the SynLink on** (12 V plugged in, power switch on).
-3. Keep holding for about **2 seconds**, then let go.
+3. **Keep holding until the computer sees the device**: a "Fuzhou Rockchip" USB device (`2207:350a`). On a VM, keep holding until VMware offers "Fuzhou Rockchip" to connect, connect it, and only then let go. Letting go after a fixed couple of seconds often isn't enough: the SynLink then boots its normal firmware and shows up as "SYNLINK Storage" / "Multifunction Composite Gadget" instead.
 
 If nothing appears within a few seconds, short pads 1 and 2 again and, while holding, briefly short the two **RESET** pads.
 

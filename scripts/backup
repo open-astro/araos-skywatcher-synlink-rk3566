@@ -211,7 +211,10 @@ if [ -z "$MODE" ]; then
       1. SynLink powered OFF, case open, USB-C cable plugged into this machine.
       2. Short the two LEFT pads of the 4-pad row marked "MASKROOM ... RECOVERY"
          (pad 1 = GND, pad 2 = MASKROM) with tweezers or a jumper wire. Hold it.
-      3. While holding, power the SynLink on. Keep holding ~2 seconds, release.
+      3. While holding, power the SynLink on. KEEP HOLDING until this machine
+         sees "Fuzhou Rockchip" (on a VM: until VMware offers it - connect it,
+         then release). If "SYNLINK Storage" shows up instead, it booted
+         normally: power off and try again.
          (If nothing shows up, hold the short again and tap the two RESET pads.)
 
     This script carries on by itself as soon as the device appears.
@@ -222,9 +225,11 @@ fi
 
 case "$MODE" in
     Maskrom) ok "device found in Maskrom" ;;
-    Loader)  die "the device is in Loader mode (the stock bootloader, e.g. from the
-    RECOVERY pads). That path can't read the whole eMMC. Power off, then use the
-    MASKROM pads (pads 1+2, left end of the row) instead." ;;
+    Loader)  emmc_ready || die "the device is in Loader mode but its eMMC doesn't answer.
+    Power off, then use the MASKROM pads (pads 1+2, left end of the row) instead."
+             warn "a loader is already running (e.g. left by loader-probe.sh, or the stock
+    one from the RECOVERY pads) - using it. The full-read check below rejects it
+    if it can't read past 32 MiB." ;;
 esac
 
 # ------------------------------------------------------ 4. SPL loader -------
@@ -279,6 +284,35 @@ printf '    %-12s %12s %12s %10s\n' partition first last size
 while IFS=$'\t' read -r n f l; do
     printf '    %-12s %12s %12s %8s MB\n' "$n" "$f" "$l" $(( (l - f + 1) * SECTOR / 1000000 ))
 done < "$WORK/parts.tsv"
+
+# Some Rockchip loaders only serve reads below LBA 0x10000 (32 MiB). Past that
+# they answer every read with 0xCC filler and still report success, so a backup
+# "completes" but holds nothing past the boot chain (seen 2026-12-19 with
+# rk356x_spl_loader_v1.23.114 / usbplug v1.17). Prove the loader can see the
+# rootfs before spending ~10 minutes on the read.
+step "Checking the loader can read the whole eMMC"
+ROOTFS_FIRST="$(awk -F'\t' '$1=="rootfs"{print $2}' "$WORK/parts.tsv")"
+[ -n "$ROOTFS_FIRST" ] || die "no rootfs partition in the GPT - not a stock SynLink layout"
+"$TOOL" rl "$ROOTFS_FIRST" 4 "$WORK/rootfs-sb.bin" >/dev/null 2>&1 || die "test read of the rootfs failed"
+SB_STATE="$(python3 -I - "$WORK/rootfs-sb.bin" <<'PY'
+import sys
+d = open(sys.argv[1], 'rb').read()
+if d == b'\xcc' * len(d):
+    print('cc')
+elif d[1024 + 0x38:1024 + 0x3a] == b'\x53\xef':
+    print('ext4')
+else:
+    print('other')
+PY
+)"
+case "$SB_STATE" in
+    ext4) ok "rootfs superblock readable at LBA $ROOTFS_FIRST - full reads work" ;;
+    cc)   die "this loader can't read past the first 32 MiB: the rootfs (LBA $ROOTFS_FIRST)
+    came back as 0xCC filler. A backup with it would be empty past the boot chain.
+    Try another loader: SYNLINK_LOADER=/path/to/loader.bin sudo $0" ;;
+    *)    die "the rootfs at LBA $ROOTFS_FIRST doesn't start with an ext4 superblock.
+    Stopping rather than saving an image that can't be checked." ;;
+esac
 
 if [ "$FULL" -eq 1 ]; then
     COUNT=$TOTAL_SECTORS
@@ -343,9 +377,25 @@ for i in range(num):
     first, last = struct.unpack('<QQ', e[32:48])
     print(f"{e[56:128].decode('utf-16le').rstrip(chr(0))}\t{first}\t{last}")
 PY
+# The GPT check above only covers the first MiB. Also refuse an image with
+# whole MiBs of 0xCC filler: the loader returned nothing real for them.
+CC_MIB="$(python3 -I - "$PARTIAL" <<'PY'
+import sys
+cc = b'\xcc' * (1 << 20); n = 0
+with open(sys.argv[1], 'rb') as f:
+    while True:
+        b = f.read(1 << 20)
+        if not b:
+            break
+        n += (b == cc[:len(b)])
+print(n)
+PY
+)"
+[ "$CC_MIB" -eq 0 ] || die "$CC_MIB MiB of the image is 0xCC filler, not eMMC data - the loader
+    stopped serving real reads partway. Try another loader: SYNLINK_LOADER=/path/to/loader.bin"
 mv "$PARTIAL" "$IMG"
 PARTIAL=""
-ok "$NAME ($GOT bytes, partition table verified)"
+ok "$NAME ($GOT bytes, partition table verified, no filler)"
 
 # ------------------------------------------------------ 8. checksum ---------
 
