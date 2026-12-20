@@ -477,7 +477,7 @@ No GPIO/regulator for them in the DT and no switch in `utility.sh` or the INDIGO
 
 ### What still needs a meter (not knowable from software)
 
-- **Input voltage + probe on AraOS 2026-12-20:** SARADC ch1 raw 453 -> 12.77 V with the stock formula (meter on a 100 % dew jack: 12.56 V, within ~2 %). Probe port 13 with the QHY 10k NTC: ch2 raw 550 -> 21.6 C with the stock formula (`R = 10000*adc/(1023-adc)`, beta 3950, R25 10k); no probe reads ~895. Spare PWM7 (`pwmchip2`) at 100 % puts nothing on either dew jack.
+- **Input voltage + probe on AraOS 2026-12-20:** SARADC ch1 raw 453 -> 12.77 V with the stock formula (meter on a 100 % dew jack: 12.56 V, within ~2 %). Probe port 13 with the QHY 10k NTC: ch2 raw 550 -> 21.7 C with the stock formula (`R = 10000*adc/(1024-adc)`, beta 3950, R25 10k, as in the stock utility.sh); room thermostat 71-72 F. No probe reads 895. Spare PWM7 (`pwmchip2`) at 100 % puts nothing on either dew jack.
 - **LEDs on AraOS 2026-12-20:** `synlink:power` = the light in the power switch (heartbeat trigger by default), `synlink:guiding` = the front status LED on the right (front of the case, power-switch text upright). `synlink:sequencer` is the other front LED (not seen: broken off this unit's board).
 - ~~Which physical heater jack is which~~ **Metered on AraOS 2026-12-20:** port 11 (white, nearer the power input) = `pwmchip0` (PWM4), port 12 (black) = `pwmchip1` (PWM6). 100 % duty puts the supply voltage on the jack (12.56 V measured centre pin to ring), 0 % = 0 V. Polarity must be `normal` (the default after boot reads `inversed`), period 2 s like stock.
 - RJ12 (#8): UART0 / `ttyS0` per the stock mount software's settings; confirm with a mount, plus signalling levels / half-duplex. What UART9 is wired to.
