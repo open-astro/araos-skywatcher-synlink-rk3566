@@ -160,6 +160,8 @@ ums_disk() {
     return 1
 }
 
+ums_disk_present() { ums_disk >/dev/null; }
+
 # wait_until <what> <test...>: poll until the test passes or TIMEOUT runs out.
 wait_until() {
     local what="$1"; shift
@@ -218,7 +220,7 @@ enter_ums() {
     # mid-transfer, then the stock U-Boot starts the USB disk.
     "$TOOL" db "$UMS_LOADER" >/dev/null 2>&1 || true
     info "loader sent; waiting for the USB disk (about 10 s)..."
-    wait_until "the SynLink USB disk (2207:0010)" ums_disk
+    wait_until "the SynLink USB disk (2207:0010)" ums_disk_present
     UMS_DEV="$(ums_disk)"
     udevadm settle 2>/dev/null || true
     sleep 2

@@ -230,7 +230,7 @@ On a Mac, the VM's USB controller needs to be USB 2.0 or 3.x (the VMware default
 
 ## Restore the stock firmware
 
-> Tested end to end against a copy of the SynLink's eMMC (AraOS installed, then the stock firmware restored and compared); not yet run on hardware.
+> Tested on a real SynLink (2026-12-20): AraOS → stock, both partitions verified, and the stock firmware booted normally afterwards.
 
 ```bash
 sudo scripts/restore-stock
