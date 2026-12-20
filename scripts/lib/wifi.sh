@@ -85,8 +85,11 @@ _wifi_write_profile() {
     mkdir -p "$dir"
     # mode=ap makes wlan0 a hotspot; ipv4 method=shared runs DHCP + NAT so
     # clients get an address (172.24.1.x) and reach the unit at 172.24.1.1.
-    # 5 GHz channel 36 and the 172.24.1.1/24 pin match the other OpenAstro
-    # boards. priority -10 keeps a future client-mode connection preferred;
+    # The 172.24.1.1/24 pin matches the other OpenAstro boards. The SynLink
+    # uses 2.4 GHz channel 6, not the other boards' 5 GHz channel 36: with
+    # mainline brcmfmac and no clm_blob for the AP6256, a 5 GHz AP reports
+    # "activated" but is never seen by clients (tested 2026-12-20); on
+    # channel 6 it is. priority -10 keeps a future client-mode connection preferred;
     # autoconnect-retries=0 means "retry forever" in NetworkManager (not "no
     # retries"), so the AP profile stays an always-available fallback.
     cat > "$dir/openastro-ap.nmconnection" << EOF
@@ -102,8 +105,8 @@ interface-name=wlan0
 [wifi]
 mode=ap
 ssid=$ssid
-band=a
-channel=36
+band=bg
+channel=6
 
 [wifi-security]
 key-mgmt=wpa-psk
