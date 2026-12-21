@@ -72,7 +72,7 @@ Power the SynLink off and unplug everything. Open the case and work on a non-con
 
 Next to the large Rockchip chip there is a **row of 4 small gold pads** labeled **`MASKROOM`** (sic) on the left and **`RECOVERY`** on the right. A separate pair of pads labeled **`RESET`** sits above the chip.
 
-![SynLink board: MASKROM and RESET pads](hardware/synlink-rk3566/maskrom-pads-metered.png)
+![SynLink board: short pads 1 and 2, next to the MASKROOM label](hardware/synlink-rk3566/maskrom-pads.png)
 
 Number the 4 pads 1 to 4 from left to right (the `MASKROOM` end is pad 1):
 
