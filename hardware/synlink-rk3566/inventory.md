@@ -320,7 +320,8 @@ signal (no beep).
 header. To force maskrom: **bridge pads 1 + 2** (short MASKROM signal to its GND).
 This is confirmed safe — pad 1 is true GND, not a power rail. RECOVERY (pads 3+4)
 is the loader/recovery path (capped read) and is NOT used.
-See `maskrom-pads-metered.png` for the annotated board shot.
+See `maskrom-pads.png` for the pads to short (the README photo) and
+`maskrom-pads-metered.png` for the ground pads found with the meter (1, 3, top RESET).
 
 ### eMMC CAPTURED — factory image (2026-12-19) ✅
 
