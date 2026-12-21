@@ -26,11 +26,13 @@ pack() {   # pack SRC NAME
     xz -T0 -6 -c "$1" > "$OUT/$2.xz.part"
     mv "$OUT/$2.xz.part" "$OUT/$2.xz"
     (cd "$OUT" && sha256sum "$2.xz" > "$2.xz.sha256")
-    # The image inside must be byte-identical to the source.
-    [ "$(xz -dc "$OUT/$2.xz" | sha256sum | cut -d' ' -f1)" = "$(sha256sum < "$1" | cut -d' ' -f1)" ] \
+    # The image inside must be byte-identical to the source (each read once).
+    local src
+    src="$(sha256sum < "$1" | cut -d' ' -f1)"
+    [ "$(xz -dc "$OUT/$2.xz" | sha256sum | cut -d' ' -f1)" = "$src" ] \
         || { echo "ERROR: $2.xz does not unpack to $1" >&2; exit 1; }
     echo "  $(cat "$OUT/$2.xz.sha256")"
-    echo "  image inside: $(sha256sum < "$1" | cut -d' ' -f1)"
+    echo "  image inside: $src"
 }
 pack "$BOOT" openastro-synlink-boot.img
 pack "$ROOTFS" openastro-synlink-rootfs.img

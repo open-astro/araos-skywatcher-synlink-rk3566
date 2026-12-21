@@ -81,6 +81,8 @@ cleanup() {
     [ -n "$BACKUP_PARTIAL" ] && rm -f "$BACKUP_PARTIAL"
     [ -n "$ROOTFS_COPY" ] && rm -f "$ROOTFS_COPY"
     [ -n "$WORK" ] && rm -rf "$WORK"
+    # A failed download leaves images/ root-owned without this.
+    if [ -d "$IMAGES_DIR" ]; then give_back "$IMAGES_DIR"; fi
     return $rc
 }
 trap cleanup EXIT
@@ -90,6 +92,9 @@ echo
 echo "${BOLD}AraOS installer for the Sky-Watcher SynLink${RST}"
 
 # ------------------------------------------------------------ 1. images ---
+
+# First: the release download needs curl and xz.
+check_deps
 
 if [ -z "$BOOT_IMG" ]; then
     step "Getting the AraOS release"
@@ -109,7 +114,6 @@ step "Checking the images"
 ok "boot:   $BOOT_IMG ($(du -h "$BOOT_IMG" | cut -f1))"
 ok "rootfs: $ROOTFS_IMG ($(du -h "$ROOTFS_IMG" | cut -f1))"
 
-check_deps
 find_flashtool
 build_ums_loader
 
