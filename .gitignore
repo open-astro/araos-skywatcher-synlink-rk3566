@@ -6,3 +6,6 @@ synlink-backup/
 # rk-flashtool downloaded and built by scripts/backup
 .tools/
 __pycache__/
+
+# release images downloaded by scripts/install
+images/

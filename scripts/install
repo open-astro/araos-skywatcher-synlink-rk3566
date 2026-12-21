@@ -6,7 +6,8 @@
 # to p6 (rootfs), over the stock U-Boot's USB disk (UMS) mode. U-Boot, the
 # boot chain, oem and the SYNLINK data partition are never written.
 #
-#   1. checks both images, sets up the WiFi hotspot in a copy of the rootfs
+#   1. downloads the AraOS release images (or uses --boot/--rootfs), checks
+#      them, sets up the WiFi hotspot in a copy of the rootfs
 #   2. waits for the SynLink in Maskrom, switches it to USB disk mode,
 #      checks the partition layout is the stock SynLink one
 #   3. if there's no backup yet and the unit still runs the stock firmware,
@@ -17,8 +18,12 @@
 #   sudo scripts/install [options]
 #
 # Options:
-#   --boot IMG         AraOS boot image   (default: ../synlink-image/synlink-boot-6.18.43.img)
-#   --rootfs IMG       AraOS rootfs image (default: ../synlink-image/synlink-rootfs.img)
+#   --release TAG      install this release (default: the newest, pre-releases
+#                      included; downloaded once into <repo>/images/TAG)
+#   --boot IMG         use this boot image instead of a release (needs --rootfs)
+#   --rootfs IMG       use this rootfs image instead of a release (needs --boot)
+#                      e.g. your own build: ../synlink-image/synlink-boot-6.18.43.img
+#                      and ../synlink-image/synlink-rootfs.img
 #   --backup-dir DIR   where backups live (default: <repo>/synlink-backup)
 #   --skip-backup      don't back up even if there's no backup (not recommended)
 #   --no-wifi          don't set up the WiFi hotspot (same as OPENASTRO_WIFI=no)
@@ -33,14 +38,17 @@
 set -euo pipefail
 
 REPODIR="$(cd "$(dirname "$0")/.." && pwd)"
-BASEDIR="$(dirname "$REPODIR")"
 # shellcheck source=lib/synlink.sh
 . "$REPODIR/scripts/lib/synlink.sh"
 # shellcheck source=lib/wifi.sh
 . "$REPODIR/scripts/lib/wifi.sh"
+# shellcheck source=lib/release.sh
+. "$REPODIR/scripts/lib/release.sh"
 
-BOOT_IMG="$BASEDIR/synlink-image/synlink-boot-6.18.43.img"
-ROOTFS_IMG="$BASEDIR/synlink-image/synlink-rootfs.img"
+BOOT_IMG=""
+ROOTFS_IMG=""
+RELEASE="${OPENASTRO_RELEASE:-}"
+IMAGES_DIR="$REPODIR/images"
 BACKUP_DIR="$REPODIR/synlink-backup"
 SKIP_BACKUP=0
 
@@ -50,6 +58,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --boot)        BOOT_IMG="${2:?--boot needs a file}"; shift 2 ;;
         --rootfs)      ROOTFS_IMG="${2:?--rootfs needs a file}"; shift 2 ;;
+        --release)     RELEASE="${2:?--release needs a tag}"; shift 2 ;;
         --backup-dir)  BACKUP_DIR="${2:?--backup-dir needs a directory}"; shift 2 ;;
         --skip-backup) SKIP_BACKUP=1; shift ;;
         --no-wifi)     export OPENASTRO_WIFI=no; shift ;;
@@ -59,14 +68,22 @@ while [ $# -gt 0 ]; do
         *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
 done
+if [ -n "$BOOT_IMG$ROOTFS_IMG" ]; then
+    { [ -n "$BOOT_IMG" ] && [ -n "$ROOTFS_IMG" ]; } \
+        || { echo "--boot and --rootfs go together: give both, or neither for a release" >&2; exit 2; }
+    [ -z "$RELEASE" ] || { echo "--release can't be combined with --boot/--rootfs" >&2; exit 2; }
+fi
 need_root "$@"
 
-WORK=""; BACKUP_PARTIAL=""; ROOTFS_COPY=""
+WORK=""; BACKUP_PARTIAL=""; ROOTFS_COPY=""; FETCHING=""
 cleanup() {
     local rc=$?
     [ -n "$BACKUP_PARTIAL" ] && rm -f "$BACKUP_PARTIAL"
     [ -n "$ROOTFS_COPY" ] && rm -f "$ROOTFS_COPY"
     [ -n "$WORK" ] && rm -rf "$WORK"
+    # A download that fails part-way leaves root-owned files in images/
+    # (fetch_release hands them back itself when it succeeds).
+    if [ -n "$FETCHING" ] && [ -d "$IMAGES_DIR" ]; then give_back "$IMAGES_DIR"; fi
     return $rc
 }
 trap cleanup EXIT
@@ -77,11 +94,20 @@ echo "${BOLD}AraOS installer for the Sky-Watcher SynLink${RST}"
 
 # ------------------------------------------------------------ 1. images ---
 
+# First: the release download needs curl and xz.
+check_deps
+
+if [ -z "$BOOT_IMG" ]; then
+    step "Getting the AraOS release"
+    resolve_release "$RELEASE" "$IMAGES_DIR"
+    FETCHING=1
+    fetch_release "$IMAGES_DIR"
+    FETCHING=""
+fi
+
 step "Checking the images"
-[ -f "$BOOT_IMG" ]   || die "boot image not found: $BOOT_IMG
-    Build it with scripts/build/synlink-boot-image.sh, or pass --boot."
-[ -f "$ROOTFS_IMG" ] || die "rootfs image not found: $ROOTFS_IMG
-    Build it with scripts/build/rootfs-setup.sh + rootfs-image.sh, or pass --rootfs."
+[ -f "$BOOT_IMG" ]   || die "boot image not found: $BOOT_IMG"
+[ -f "$ROOTFS_IMG" ] || die "rootfs image not found: $ROOTFS_IMG"
 [ "$(head -c 8 "$BOOT_IMG")" = "ANDROID!" ] || die "$BOOT_IMG is not an Android boot image"
 [ "$(stat -L -c %s "$BOOT_IMG")" -le $((P3_SIZE * 512)) ] || die "$BOOT_IMG is larger than p3 (64 MiB)"
 [ "$(stat -L -c %s "$ROOTFS_IMG")" -le $((P6_SIZE * 512)) ] || die "$ROOTFS_IMG is larger than p6 (12 GiB)"
@@ -91,11 +117,10 @@ step "Checking the images"
 ok "boot:   $BOOT_IMG ($(du -h "$BOOT_IMG" | cut -f1))"
 ok "rootfs: $ROOTFS_IMG ($(du -h "$ROOTFS_IMG" | cut -f1))"
 
-check_deps
 find_flashtool
 build_ums_loader
 
-# The WiFi profile goes into a copy, so the build output stays untouched.
+# The WiFi profile goes into a copy, so the image stays untouched.
 step "WiFi hotspot"
 COPY_DIR="$(pick_workdir "$ROOTFS_IMG")" || die "need ~4.5 GB free for a working copy of the rootfs (set TMPDIR)"
 ROOTFS_COPY="$(mktemp "$COPY_DIR/synlink-rootfs-XXXXXX.img")"

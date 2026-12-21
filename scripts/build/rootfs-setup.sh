@@ -440,11 +440,15 @@ EOF
 chroot "$ROOTFS" /bin/bash -c "systemctl enable openastro-gpt-backup.service" >/dev/null 2>&1
 
 # --- AlpacaBridge (from apt.openastro.net) ---
-# Pinned so a rebuild ships the tested version (6.0.1, 2026-12-20). AlpacaBridge has no SynLink
-# hardware support yet (dew heaters, voltage, temperature): the image serves
-# the rest of AlpacaBridge until that lands. INSTALL_ALPACABRIDGE=no skips.
+# Pinned so a rebuild ships a known version. 7.0.0~beta4 is the first with the
+# SynLink Switch (dew heaters, input voltage, temperature probe) and ships
+# 99-skywatcher-synlink-pwm.rules; it lives in the repo's "beta" component, so
+# the image's apt source lists "main beta" and the unit keeps getting the betas.
+# For a stable-only image: ALPACABRIDGE_VERSION=6.0.1 ALPACABRIDGE_COMPONENTS=main.
+# INSTALL_ALPACABRIDGE=no skips.
 INSTALL_ALPACABRIDGE="${INSTALL_ALPACABRIDGE:-yes}"
-ALPACABRIDGE_VERSION="${ALPACABRIDGE_VERSION-6.0.1}"
+ALPACABRIDGE_VERSION="${ALPACABRIDGE_VERSION-7.0.0~beta4}"
+ALPACABRIDGE_COMPONENTS="${ALPACABRIDGE_COMPONENTS:-main beta}"
 if [ "$INSTALL_ALPACABRIDGE" = yes ]; then
     echo "Configuring apt.openastro.net repository..."
     repo_ok=0
@@ -452,7 +456,7 @@ if [ "$INSTALL_ALPACABRIDGE" = yes ]; then
     if curl -fsSL https://apt.openastro.net/repo/openastro-archive-keyring.gpg \
         | gpg --dearmor --yes -o "$ROOTFS/usr/share/keyrings/openastro-archive-keyring.gpg"; then
         if chroot "$ROOTFS" /bin/bash -c "
-            echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/usr/share/keyrings/openastro-archive-keyring.gpg] https://apt.openastro.net trixie main\" \
+            echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/usr/share/keyrings/openastro-archive-keyring.gpg] https://apt.openastro.net trixie $ALPACABRIDGE_COMPONENTS\" \
                 > /etc/apt/sources.list.d/openastro.list
             apt-get update -qq
         "; then

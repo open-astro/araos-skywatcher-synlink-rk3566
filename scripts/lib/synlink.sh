@@ -73,6 +73,8 @@ check_deps() {
     pkg-config --exists libusb-1.0 2>/dev/null || need+=(libusb-1.0-0-dev)
     command -v lsblk      >/dev/null || need+=(util-linux)
     command -v lsusb      >/dev/null || need+=(usbutils)
+    command -v curl       >/dev/null || need+=(curl)
+    command -v xz         >/dev/null || need+=(xz-utils)
     if [ ${#need[@]} -gt 0 ]; then
         mapfile -t need < <(printf '%s\n' "${need[@]}" | sort -u)
         command -v apt-get >/dev/null \
@@ -81,7 +83,7 @@ check_deps() {
         DEBIAN_FRONTEND=noninteractive apt-get update -qq
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null
     fi
-    ok "build tools, libusb, python3"
+    ok "build tools, libusb, python3, curl, xz"
 }
 
 # -------------------------------------------------------- rk-flashtool -----
