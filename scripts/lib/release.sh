@@ -60,7 +60,7 @@ resolve_release() {
         warn "could not reach GitHub; using the release already downloaded: $RELEASE_TAG"
         return 0
     fi
-    die "could not find the AraOS release on GitHub (no network?).
+    die "could not find the AraOS release on GitHub (no network, or GitHub's limit of 60 lookups an hour?).
     Check the connection, or pass --release TAG, or --boot and --rootfs."
 }
 

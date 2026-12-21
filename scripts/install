@@ -75,14 +75,15 @@ if [ -n "$BOOT_IMG$ROOTFS_IMG" ]; then
 fi
 need_root "$@"
 
-WORK=""; BACKUP_PARTIAL=""; ROOTFS_COPY=""
+WORK=""; BACKUP_PARTIAL=""; ROOTFS_COPY=""; FETCHING=""
 cleanup() {
     local rc=$?
     [ -n "$BACKUP_PARTIAL" ] && rm -f "$BACKUP_PARTIAL"
     [ -n "$ROOTFS_COPY" ] && rm -f "$ROOTFS_COPY"
     [ -n "$WORK" ] && rm -rf "$WORK"
-    # A failed download leaves images/ root-owned without this.
-    if [ -d "$IMAGES_DIR" ]; then give_back "$IMAGES_DIR"; fi
+    # A download that fails part-way leaves root-owned files in images/
+    # (fetch_release hands them back itself when it succeeds).
+    if [ -n "$FETCHING" ] && [ -d "$IMAGES_DIR" ]; then give_back "$IMAGES_DIR"; fi
     return $rc
 }
 trap cleanup EXIT
@@ -99,7 +100,9 @@ check_deps
 if [ -z "$BOOT_IMG" ]; then
     step "Getting the AraOS release"
     resolve_release "$RELEASE" "$IMAGES_DIR"
+    FETCHING=1
     fetch_release "$IMAGES_DIR"
+    FETCHING=""
 fi
 
 step "Checking the images"
