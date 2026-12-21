@@ -29,7 +29,16 @@ WiFi (`brcmfmac`) is a module; Bluetooth (`BT_HCIUART_BCM`, serdev) is built in.
 ```
 hardware/synlink-rk3566/mainline/flatten.sh      # only after editing the .dts
 scripts/build/synlink-boot-image.sh              # -> ../synlink-image/synlink-boot-6.18.43.img
+sudo scripts/build/rootfs-setup.sh               # on a debootstrap'd trixie tree (../synlink-rootfs)
+sudo scripts/build/rootfs-image.sh               # -> ../synlink-image/synlink-rootfs.img
+scripts/build/release-assets.sh OUTDIR           # -> openastro-synlink-{boot,rootfs}.img.xz + .sha256
 ```
+
+`rootfs-setup.sh` installs AlpacaBridge `7.0.0~beta4` from apt.openastro.net's
+`beta` component (`ALPACABRIDGE_VERSION` / `ALPACABRIDGE_COMPONENTS` change it).
+`release-assets.sh` makes the files a GitHub release carries, under the
+unversioned names `scripts/install` downloads, and checks each `.xz` unpacks
+to the exact image.
 
 The stock U-Boot's `bootcmd` tries `boot_android` before the signed `boot_fit`,
 so the unsigned Android image in p3 (sector `0x8000`) wins. It reads the kernel

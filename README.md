@@ -4,7 +4,7 @@
 
 Support for the **Sky-Watcher SynLink Universal Astroimaging Controller** (SKU S30125, made by UMa) in AraOS.
 
-> **Status:** the port is in progress. AraOS (Debian 13, mainline Linux 6.18) boots on the SynLink with Ethernet, WiFi, Bluetooth, the LEDs and the USB-C storage gadget working. There are no release images yet: build them with `scripts/build/` (see [`hardware/synlink-rk3566/mainline/README.md`](hardware/synlink-rk3566/mainline/README.md)).
+> **Status: pre-release.** AraOS (Debian 13, mainline Linux 6.18) runs on the SynLink with Ethernet, WiFi, Bluetooth, the LEDs and the USB-C storage drive working, and AlpacaBridge **7.0.0 Beta 4** drives the board's dew heaters, input voltage and temperature probe as an Alpaca Switch. The images are published as a [pre-release](https://github.com/open-astro/araos-skywatcher-synlink-rk3566/releases) because AlpacaBridge 7.0 is still in beta; `scripts/install` downloads them for you. To build your own, see [`hardware/synlink-rk3566/mainline/README.md`](hardware/synlink-rk3566/mainline/README.md).
 >
 > **Back up the stock firmware first.** Sky-Watcher doesn't publish a firmware image you can download, so your own backup is the only way back to stock. `scripts/install` makes one for you if you haven't.
 
@@ -174,7 +174,7 @@ sudo scripts/backup --output /media/$USER/MyDrive/synlink-backup
 
 ## Install AraOS
 
-> Tested on a real SynLink (2026-12-20): stock → backup → AraOS in one session, both partitions verified, AraOS booted in about 35 seconds with the hotspot up.
+> Tested on a real SynLink (2026-12-20): stock → backup → AraOS in one session, both partitions verified, AraOS booted in about 35 seconds with the hotspot up. The AlpacaBridge 7.0.0 Beta 4 image was installed and checked the same way on 2026-12-21, including the dew heaters and sensors through the SynLink Switch.
 
 ```bash
 sudo scripts/install
@@ -182,7 +182,7 @@ sudo scripts/install
 
 It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and the AraOS Debian system to `rootfs` (p6). U-Boot, the rest of the boot chain, `oem` and your images in `SYNLINK` are left alone, so `scripts/restore-stock` can always put the stock firmware back.
 
-1. It checks the images (by default `../synlink-image/synlink-boot-6.18.43.img` and `../synlink-image/synlink-rootfs.img`, from `scripts/build/`) and sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, on 2.4 GHz channel 6 so every phone and laptop sees it (switch to 5 GHz and set your country in AlpacaBridge). Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
+1. It downloads the newest AraOS release from GitHub (pre-releases included) into `images/<tag>/`, checks each file against its sha256 and unpacks it; a second run reuses the download, even offline. `--release TAG` picks a release; `--boot` and `--rootfs` use images you built yourself instead (`../synlink-image/` from `scripts/build/`). Then it sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, on 2.4 GHz channel 6 so every phone and laptop sees it (switch to 5 GHz and set your country in AlpacaBridge). Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
 2. It waits for Maskrom ([Step 4](#step-4-put-the-synlink-into-maskrom)) and switches the SynLink to USB disk mode, exactly as the backup does.
 3. **If there's no backup in `synlink-backup/` yet** and the unit still runs the stock firmware, it backs it up first, in the same session. An existing backup is never overwritten.
 4. It writes both partitions and reads each one back to verify it, then asks you to power-cycle the SynLink.
@@ -192,8 +192,9 @@ After the first boot (about a minute): hostname `openastro`, user **astro / astr
 ```
 sudo scripts/install [options]
 
-  --boot IMG         AraOS boot image
-  --rootfs IMG       AraOS rootfs image
+  --release TAG      install this release (default: the newest, pre-releases included)
+  --boot IMG         your own boot image instead of a release (with --rootfs)
+  --rootfs IMG       your own rootfs image instead of a release (with --boot)
   --backup-dir DIR   where backups live (default: ./synlink-backup)
   --skip-backup      don't back up even if there's no backup (not recommended)
   --no-wifi          don't set up the WiFi hotspot
