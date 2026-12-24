@@ -35,7 +35,9 @@ scripts/build/release-assets.sh OUTDIR           # -> openastro-synlink-{boot,ro
 ```
 
 `rootfs-setup.sh` installs AlpacaBridge `7.0.0~beta4` from apt.openastro.net's
-`beta` component (`ALPACABRIDGE_VERSION` / `ALPACABRIDGE_COMPONENTS` change it).
+`beta` component (`ALPACABRIDGE_VERSION` changes it). `openastro.list` lists only
+`main`; the beta component is added, for AlpacaBridge alone, only while the
+version is a beta.
 `release-assets.sh` makes the files a GitHub release carries, under the
 unversioned names `scripts/install` downloads, and checks each `.xz` unpacks
 to the exact image.
