@@ -34,7 +34,7 @@ sudo scripts/build/rootfs-image.sh               # -> ../synlink-image/synlink-r
 scripts/build/release-assets.sh OUTDIR           # -> openastro-synlink-{boot,rootfs}.img.xz + .sha256
 ```
 
-`rootfs-setup.sh` installs AlpacaBridge `7.0.0~beta4` from apt.openastro.net's
+`rootfs-setup.sh` installs AlpacaBridge `7.0.0~beta5` from apt.openastro.net's
 `beta` component (`ALPACABRIDGE_VERSION` changes it). `openastro.list` lists only
 `main`; the beta component is added, for AlpacaBridge alone, only while the
 version is a beta.

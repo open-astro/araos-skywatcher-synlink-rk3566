@@ -450,7 +450,7 @@ chroot "$ROOTFS" /bin/bash -c "systemctl enable openastro-gpt-backup.service" >/
 # (empty = the newest stable); the beta files are then left out.
 # INSTALL_ALPACABRIDGE=no skips.
 INSTALL_ALPACABRIDGE="${INSTALL_ALPACABRIDGE:-yes}"
-ALPACABRIDGE_VERSION="${ALPACABRIDGE_VERSION-7.0.0~beta4}"
+ALPACABRIDGE_VERSION="${ALPACABRIDGE_VERSION-7.0.0~beta5}"
 if [ "$INSTALL_ALPACABRIDGE" = yes ]; then
     echo "Configuring apt.openastro.net repository..."
     repo_ok=0
@@ -458,9 +458,12 @@ if [ "$INSTALL_ALPACABRIDGE" = yes ]; then
     BETA_SOURCE="$ROOTFS/etc/apt/sources.list.d/alpacabridge-beta.sources"
     BETA_PIN="$ROOTFS/etc/apt/preferences.d/openastro-beta.pref"
     rm -f "$BETA_SOURCE" "$BETA_PIN"
-    case "$ALPACABRIDGE_VERSION" in *~beta*)
-        # Same text as AlpacaBridge's /usr/libexec/alpacabridge/set-update-channel.
-        cat > "$BETA_SOURCE" << 'EOF'
+    if curl -fsSL https://apt.openastro.net/repo/openastro-archive-keyring.gpg \
+        | gpg --dearmor --yes -o "$ROOTFS/usr/share/keyrings/openastro-archive-keyring.gpg"; then
+        # Only with the keyring: a source without its key would break apt on every unit.
+        case "$ALPACABRIDGE_VERSION" in *~beta*)
+            # Same text as AlpacaBridge's /usr/libexec/alpacabridge/set-update-channel.
+            cat > "$BETA_SOURCE" << 'EOF'
 Types: deb
 URIs: https://apt.openastro.net
 Suites: trixie
@@ -468,11 +471,11 @@ Components: beta
 Architectures: arm64
 Signed-By: /usr/share/keyrings/openastro-archive-keyring.gpg
 EOF
-        # The beta component also holds betas of Ara Server and Ara Guider. The
-        # owner didn't ask for those, so only AlpacaBridge may come from it.
-        # "Package: *" ranks the beta index, not each version in it: a stable
-        # release is in both indexes and still installs from main.
-        cat > "$BETA_PIN" << 'EOF'
+            # The beta component also holds betas of Ara Server and Ara Guider. The
+            # owner didn't ask for those, so only AlpacaBridge may come from it.
+            # "Package: *" ranks the beta index, not each version in it: a stable
+            # release is in both indexes and still installs from main.
+            cat > "$BETA_PIN" << 'EOF'
 # OpenAstro: take only AlpacaBridge from the beta packages, not Ara.
 # Delete this file to get the Ara betas too while AlpacaBridge is set to Beta.
 Package: *
@@ -483,10 +486,8 @@ Package: alpacabridge alpacabridge-dbgsym
 Pin: release o=OpenAstro,c=beta
 Pin-Priority: 500
 EOF
-        ;;
-    esac
-    if curl -fsSL https://apt.openastro.net/repo/openastro-archive-keyring.gpg \
-        | gpg --dearmor --yes -o "$ROOTFS/usr/share/keyrings/openastro-archive-keyring.gpg"; then
+            ;;
+        esac
         if chroot "$ROOTFS" /bin/bash -c "
             echo \"deb [arch=\$(dpkg --print-architecture) signed-by=/usr/share/keyrings/openastro-archive-keyring.gpg] https://apt.openastro.net trixie main\" \
                 > /etc/apt/sources.list.d/openastro.list
