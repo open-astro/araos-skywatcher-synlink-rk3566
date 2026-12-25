@@ -203,6 +203,52 @@ sudo scripts/install [options]
 
 ---
 
+## Software updates
+
+Open `http://openastro.local:6800`, go to **Server Info** and find **Software Update**. **Update channel** says which AlpacaBridge versions the SynLink is offered (nothing updates until you press **Install Update**):
+
+- **Beta** is how the image comes for now, because the board needs AlpacaBridge 7.0 and that is still in beta.
+- **Stable** gives finished versions only. The SynLink keeps the version it has and moves to 7.0.0 once that is finished. Pick this any time.
+
+Either way you get finished versions of the other OpenAstro programs, such as Ara Server, never their betas. If you want to test those betas too, delete `/etc/apt/preferences.d/openastro-beta.pref` and keep the channel on Beta.
+
+### Already installed? Check this once
+
+The image from 2026-12-21 (`v2026.12.21`) has a mistake: it follows the betas while AlpacaBridge says **Stable**, and choosing Stable changes nothing. To see if yours has it, log in (`ssh astro@openastro.local`) and run:
+
+```bash
+cat /etc/apt/sources.list.d/openastro.list
+```
+
+If the line ends in `main beta`, fix it with these two commands. You don't need to flash the SynLink again, and nothing is removed:
+
+```bash
+sudo sed -i 's/ trixie main beta$/ trixie main/' /etc/apt/sources.list.d/openastro.list
+sudo apt update
+```
+
+The SynLink is now on Stable, and AlpacaBridge shows it correctly. If that's what you want, you're done.
+
+To keep getting AlpacaBridge betas until 7.0.0 is finished, first run this, so that only AlpacaBridge comes from the beta packages:
+
+```bash
+sudo tee /etc/apt/preferences.d/openastro-beta.pref > /dev/null << 'EOF'
+# OpenAstro: take only AlpacaBridge from the beta packages, not Ara.
+# Delete this file to get the Ara betas too while AlpacaBridge is set to Beta.
+Package: *
+Pin: release o=OpenAstro,c=beta
+Pin-Priority: -1
+
+Package: alpacabridge alpacabridge-dbgsym
+Pin: release o=OpenAstro,c=beta
+Pin-Priority: 500
+EOF
+```
+
+Then set **Update channel** to **Beta** in AlpacaBridge.
+
+---
+
 ## Using a VM
 
 The scripts work from a Linux VM, as long as the VM can take over the SynLink's USB connection. The catch is that the SynLink **connects twice**:
