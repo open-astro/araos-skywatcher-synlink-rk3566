@@ -19,6 +19,8 @@ Progress goes to stderr: one live line on a terminal, a line every 10%
 otherwise.
 """
 import argparse
+import errno
+import fcntl
 import hashlib
 import mmap
 import os
@@ -68,6 +70,8 @@ class Progress:
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
+    # No lock: only the copy loop writes these, and the drawing thread only
+    # displays them, so a value one step old does no harm.
     def add(self, n):
         self.done += n
         self.moved = time.monotonic()
@@ -187,7 +191,16 @@ def run(args):
             else:
                 sha.update(data)
             if dst is not None:
-                write_all(dst, data, args.seek + pos)
+                try:
+                    write_all(dst, data, args.seek + pos)
+                except OSError as e:
+                    # Some disks open with O_DIRECT but refuse the writes.
+                    if flush or e.errno != errno.EINVAL:
+                        raise
+                    flags = fcntl.fcntl(dst, fcntl.F_GETFL)
+                    fcntl.fcntl(dst, fcntl.F_SETFL, flags & ~os.O_DIRECT)
+                    flush = True
+                    write_all(dst, data, args.seek + pos)
                 unflushed += n
                 if flush and unflushed >= FLUSH_EVERY:
                     os.fdatasync(dst)
@@ -196,6 +209,8 @@ def run(args):
             progress.add(n)
         if dst is not None:
             os.fsync(dst)
+            # Drop the cached copy, so checking the file later reads the disk.
+            os.posix_fadvise(dst, 0, 0, os.POSIX_FADV_DONTNEED)
             os.close(dst)
     except BaseException:
         progress.abort()
