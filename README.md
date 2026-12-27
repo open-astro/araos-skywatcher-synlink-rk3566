@@ -4,7 +4,7 @@
 
 Support for the **Sky-Watcher SynLink Universal Astroimaging Controller** (SKU S30125, made by UMa) in AraOS.
 
-> **Status: pre-release.** AraOS (Debian 13, mainline Linux 6.18) runs on the SynLink with Ethernet, WiFi, Bluetooth, the LEDs and the USB-C storage drive working, and AlpacaBridge **7.0.0 Beta 4** drives the board's dew heaters, input voltage and temperature probe as an Alpaca Switch. The images are published as a [pre-release](https://github.com/open-astro/araos-skywatcher-synlink-rk3566/releases) because AlpacaBridge 7.0 is still in beta; `scripts/install` downloads them for you. To build your own, see [`hardware/synlink-rk3566/mainline/README.md`](hardware/synlink-rk3566/mainline/README.md).
+> **Status: pre-release.** AraOS (Debian 13, mainline Linux 6.18) runs on the SynLink with Ethernet, WiFi, Bluetooth, the LEDs and the USB-C storage drive working, and AlpacaBridge **7.0.0** (a beta for now) drives the board's dew heaters, input voltage and temperature probe as an Alpaca Switch. The images are published as a [pre-release](https://github.com/open-astro/araos-skywatcher-synlink-rk3566/releases) because AlpacaBridge 7.0 is still in beta; `scripts/install` downloads them for you. To build your own, see [`hardware/synlink-rk3566/mainline/README.md`](hardware/synlink-rk3566/mainline/README.md).
 >
 > **Back up the stock firmware first.** Sky-Watcher doesn't publish a firmware image you can download, so your own backup is the only way back to stock. `scripts/install` makes one for you if you haven't.
 
@@ -204,7 +204,7 @@ It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and t
 
 After the first boot (about a minute): hostname `openastro`, user **astro / astro** (change it with `passwd`), `ssh astro@openastro.local` over Ethernet (a USB Ethernet adapter in a USB-A port) or the hotspot, and the `SYNLINK` partition shows up read-only over USB-C. AlpacaBridge is at `http://openastro.local:6800`.
 
-> **Installed `v2026.12.21`?** That is the newest release for now, so it's what the installer gives you. Its update channel is set up wrong: do the [quick fix](#fix-the-update-channel-on-v20261221) once after the first boot.
+> **Installed `v2026.12.21`?** (The installer shows the version it downloads.) Its update channel is set up wrong: do the [quick fix](#fix-the-update-channel-on-v20261221) once after the first boot. Newer images don't need it.
 
 ```
 sudo scripts/install [options]

@@ -1,6 +1,6 @@
 # SynLink: AraOS mainline kernel
 
-> **Status: released as a pre-release** (`v2026.12.21`), with the AraOS Debian
+> **Status: released as a pre-release** (since `v2026.12.21`), with the AraOS Debian
 > Trixie rootfs, and tested on hardware. The kernel's first boot test
 > (2026-12-19) used the stock Ubuntu rootfs as a harness; see "Boot test" below.
 
@@ -29,12 +29,19 @@ WiFi (`brcmfmac`) is a module; Bluetooth (`BT_HCIUART_BCM`, serdev) is built in.
 ```
 hardware/synlink-rk3566/mainline/flatten.sh      # only after editing the .dts
 scripts/build/synlink-boot-image.sh              # -> ../synlink-image/synlink-boot-6.18.43.img
-sudo scripts/build/rootfs-setup.sh               # on a debootstrap'd trixie tree (../synlink-rootfs)
+sudo debootstrap --arch=arm64 --include=systemd,systemd-sysv,systemd-timesyncd,openssh-server,network-manager,dnsmasq-base,wpasupplicant,libpam-systemd,polkitd,wireless-regdb,iw,sudo,vim-tiny,less,locales,dbus,iproute2,iputils-ping,wget,curl,ca-certificates,usbutils,pciutils,kmod,bluez,avahi-daemon,libnss-mdns,exfatprogs trixie ../synlink-rootfs http://deb.debian.org/debian
+sudo scripts/build/rootfs-setup.sh               # sets up ../synlink-rootfs
 sudo scripts/build/rootfs-image.sh               # -> ../synlink-image/synlink-rootfs.img
 scripts/build/release-assets.sh OUTDIR           # -> openastro-synlink-{boot,rootfs}.img.xz + .sha256
 ```
 
-`rootfs-setup.sh` installs AlpacaBridge `7.0.0~beta5` from apt.openastro.net's
+`rootfs-setup.sh` takes the WiFi and Bluetooth firmware from a stock backup
+(`STOCK_SYSTEM_IMG`). Without one, copy `fw_bcm43456c5_ag.bin`,
+`nvram_ap6256.txt` and `BCM4345C5.hcd` from `/usr/lib/firmware` of a released
+AraOS image into a folder and set `AP6256_FIRMWARE_DIR` to it. Both ways are
+checked against the same sha256.
+
+It installs AlpacaBridge `7.0.0~beta5` from apt.openastro.net's
 `beta` component (`ALPACABRIDGE_VERSION` changes it). `openastro.list` lists only
 `main`; the beta component is added, for AlpacaBridge alone, only while the
 version is a beta.
