@@ -33,7 +33,7 @@ The backup is **read-only**. Nothing on the SynLink is changed or erased.
 
 ### What gets backed up
 
-The eMMC is laid out like this. By default the backup covers everything the SynLink needs to boot, about **13.2 GB**, and skips the large user-data partition where your photos and videos are stored:
+The eMMC is laid out like this. The backup covers all of it, **62.5 GB**, including the large partition where your photos and videos are stored:
 
 | Partition | Size | What it is | Backed up |
 |---|---|---|---|
@@ -45,14 +45,14 @@ The eMMC is laid out like this. By default the backup covers everything the SynL
 | `backup` | 34 MB | | ✅ |
 | `rootfs` | 12.9 GB | Ubuntu + INDIGO + the SynLink software | ✅ |
 | `oem` | 134 MB | vendor settings | ✅ |
-| `SYNLINK` | 49 GB | your images and videos (shows up as the USB drive) | only with `--full` |
+| `SYNLINK` | 49 GB | your images and videos (shows up as the USB drive) | ✅ (not with `--system-only`) |
 
-Add `--full` to copy the whole 62.5 GB eMMC, including your images.
+Add `--system-only` to leave your photos and videos out. That copies 13.2 GB, is much faster, and is still enough to go back to the stock firmware. Only use it if you don't need the photos or have already copied them, because formatting the `SYNLINK` partition later erases them.
 
 ### What you need
 
 - **A Linux computer or Linux VM** with a free USB port. The script uses `apt`, so Debian, Ubuntu, Raspberry Pi OS and similar work out of the box. A Linux VM on a Mac (VMware Fusion, Apple Silicon or Intel) is how this was developed and tested; see [Using a VM](#using-a-vm).
-- **Disk space:** about **14 GB** free for the normal backup, about **63 GB** for `--full`. Use `--output` to write to a bigger or external disk.
+- **Disk space:** about **63 GB** free, or about **14 GB** with `--system-only`. Use `--output` to write to a bigger or external disk.
 - **A USB-C data cable** (not a charge-only cable) from the SynLink's **USB-C port** to the computer.
 - **The SynLink's 12 V power supply.**
 - **The right size hex (Allen) key** for the case screws. They strip easily, so don't force them and don't overtighten them when you close the case.
@@ -125,13 +125,13 @@ As soon as the computer sees the device (USB ID `2207:350a`), the script carries
     OK storage connected: /dev/sdb (62.5 GB)
     OK it is a SynLink, with the expected partitions
 
-==> Backing up the SynLink's firmware (13.2 GB)
-    Copying   [#####-------]  45%  5.9 of 13.2 GB  18 MB/s  about 7 min left
+==> Backing up everything on the SynLink (62.5 GB)
+    Copying   [#####-------]  45%  28.1 of 62.5 GB  18 MB/s  about 32 min left
 ```
 
 On a VM, connect the device to the VM **both** times it appears (once as "Fuzhou Rockchip", once as a USB disk). See [Using a VM](#using-a-vm).
 
-The normal backup takes roughly **10 to 20 minutes** over USB 2.0, `--full` about an hour. The script shows a percentage and the time left while it copies, then again while it checks the saved file. Leave the SynLink plugged in until it says **FINISHED**.
+The backup takes about **an hour** over USB 2.0, or roughly 10 to 20 minutes with `--system-only`. The script shows a percentage and the time left while it copies, then again while it checks the saved file. Leave the SynLink plugged in until it says **FINISHED**.
 
 ### Step 5: Done
 
@@ -139,9 +139,9 @@ When it says **FINISHED**, the script prints where the backup is and asks you to
 
 ```
 synlink-backup/
-├── 20261220-160000-synlink-system.img          the backup
-├── 20261220-160000-synlink-system.img.sha256   its checksum
-└── 20261220-160000-synlink-system.info.txt     what's in it, partition table
+├── 20261220-160000-synlink-full.img          the backup
+├── 20261220-160000-synlink-full.img.sha256   its checksum
+└── 20261220-160000-synlink-full.info.txt     what's in it, partition table
 ```
 
 Before it calls the backup done, the script checks that the image is the right size, that the rootfs in it is real (Rockchip's loaders pad unreadable areas with filler), re-reads 8 chunks from the device to compare, and reads the saved file back in full to check it holds exactly what was copied.
@@ -152,7 +152,7 @@ Close the case. The SynLink works exactly as before.
 
 ```bash
 cd synlink-backup
-sha256sum -c *-synlink-system.img.sha256
+sha256sum -c *-synlink-*.img.sha256
 ```
 
 ### Options
@@ -161,7 +161,7 @@ sha256sum -c *-synlink-system.img.sha256
 sudo scripts/backup [options]
 
   -o, --output DIR   where to write the backup (default: ./synlink-backup)
-  --full             back up the whole eMMC (~62.5 GB), including your images
+  --system-only      leave out your photos and videos (~13.2 GB instead of ~62.5 GB)
   --timeout SECS     how long to wait for the device each time (default 600)
   -y, --yes          don't ask before backing up a unit that already runs AraOS
 ```
@@ -172,13 +172,24 @@ To write straight to an external drive:
 sudo scripts/backup --output /media/$USER/MyDrive/synlink-backup
 ```
 
+### Get your photos out of a backup
+
+`scripts/restore-stock` never writes to the `SYNLINK` partition, so it doesn't put photos back. Open the backup on a Linux computer and copy them out instead:
+
+```bash
+sudo mkdir -p /mnt/synlink-photos
+sudo mount -o ro,loop,offset=$((25788416 * 512)) synlink-backup/20261220-160000-synlink-full.img /mnt/synlink-photos
+```
+
+Your files are then in `/mnt/synlink-photos`. When you're done, run `sudo umount /mnt/synlink-photos`.
+
 ---
 
 ## Install AraOS
 
 > Tested on a real SynLink (2026-12-20): stock → backup → AraOS in one session, both partitions verified, AraOS booted in about 35 seconds with the hotspot up. The AlpacaBridge 7.0.0 Beta 4 image was installed and checked the same way on 2026-12-21, including the dew heaters and sensors through the SynLink Switch.
 
-**Disk space:** have about **20 GB** free on the computer: about 13 GB for the stock backup if you don't have one yet, and the rest for the AraOS download and a working copy of it.
+**Disk space:** have about **70 GB** free on the computer: about 63 GB for the full backup if you don't have one yet, and the rest for the AraOS download and a working copy of it. With `--system-only` about 20 GB is enough, but your photos and videos aren't backed up.
 
 ```bash
 sudo scripts/install
@@ -188,7 +199,7 @@ It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and t
 
 1. It downloads the newest AraOS release from GitHub (pre-releases included) into `images/<tag>/`, checks each file against its sha256 and unpacks it; a second run reuses the download, even offline. `--release TAG` picks a release; `--boot` and `--rootfs` use images you built yourself instead (`../synlink-image/` from `scripts/build/`). Then it sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, on 2.4 GHz channel 6 so every phone and laptop sees it (switch to 5 GHz and set your country in AlpacaBridge). Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
 2. It waits for Maskrom ([Step 4](#step-4-put-the-synlink-into-maskrom)) and switches the SynLink to USB disk mode, exactly as the backup does.
-3. **If there's no backup in `synlink-backup/` yet** and the unit still runs the stock firmware, it backs it up first, in the same session. An existing backup is never overwritten.
+3. **If there's no full backup in `synlink-backup/` yet** and the unit still runs the stock firmware, it backs up everything first, photos and videos included, in the same session (about an hour). An existing backup is never overwritten.
 4. It writes both partitions and reads each one back to verify it, with a percentage and the time left for each pass. When it says **FINISHED**, power-cycle the SynLink.
 
 After the first boot (about a minute): hostname `openastro`, user **astro / astro** (change it with `passwd`), `ssh astro@openastro.local` over Ethernet (a USB Ethernet adapter in a USB-A port) or the hotspot, and the `SYNLINK` partition shows up read-only over USB-C. AlpacaBridge is at `http://openastro.local:6800`.
@@ -202,6 +213,7 @@ sudo scripts/install [options]
   --boot IMG         your own boot image instead of a release (with --rootfs)
   --rootfs IMG       your own rootfs image instead of a release (with --boot)
   --backup-dir DIR   where backups live (default: ./synlink-backup)
+  --system-only      leave your photos and videos out of the backup (~13.2 GB)
   --skip-backup      don't back up even if there's no backup (not recommended)
   --no-wifi          don't set up the WiFi hotspot
   --timeout SECS     how long to wait for the device each time (default 600)
@@ -321,7 +333,7 @@ This is the second connection. On a VM, connect the Rockchip device to the VM ag
 The disk that appeared doesn't have the SynLink's partition table, so the script stops before touching it. Check that the right device is connected.
 
 **"not enough space"**
-Free some space or use `--output` to point at a disk with at least 14 GB free (63 GB for `--full`).
+Free some space or use `--output` to point at a disk with at least 63 GB free. With `--system-only`, which leaves out your photos and videos, 14 GB is enough.
 
 **The progress line says "no data for ..."**
 The SynLink has stopped answering for the moment. If the time keeps climbing for more than a minute or two, press Ctrl-C, check the cable (and on a VM, that the device is still connected to the VM) and run the script again.

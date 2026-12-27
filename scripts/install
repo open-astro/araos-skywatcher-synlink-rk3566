@@ -10,8 +10,9 @@
 #      them, sets up the WiFi hotspot in a copy of the rootfs
 #   2. waits for the SynLink in Maskrom, switches it to USB disk mode,
 #      checks the partition layout is the stock SynLink one
-#   3. if there's no backup yet and the unit still runs the stock firmware,
-#      backs it up first (scripts/backup, same session) - your way back
+#   3. if there's no full backup yet and the unit still runs the stock
+#      firmware, backs it all up first, photos and videos included (as
+#      scripts/backup, same session) - your way back
 #   4. writes p3 and p6, reading each back to verify it
 #
 # Usage:
@@ -25,6 +26,8 @@
 #                      e.g. your own build: ../synlink-image/synlink-boot-6.18.43.img
 #                      and ../synlink-image/synlink-rootfs.img
 #   --backup-dir DIR   where backups live (default: <repo>/synlink-backup)
+#   --system-only      leave your photos and videos out of the backup (~13.2 GB
+#                      instead of ~62.5 GB)
 #   --skip-backup      don't back up even if there's no backup (not recommended)
 #   --no-wifi          don't set up the WiFi hotspot (same as OPENASTRO_WIFI=no)
 #   --timeout SECS     how long to wait for the device each time (default 600)
@@ -51,6 +54,7 @@ RELEASE="${OPENASTRO_RELEASE:-}"
 IMAGES_DIR="$REPODIR/images"
 BACKUP_DIR="$REPODIR/synlink-backup"
 SKIP_BACKUP=0
+BACKUP_FULL=1
 
 usage() { sed -n '/^# Usage:/,/^$/{s/^# \{0,1\}//;p}' "$0"; }
 
@@ -60,6 +64,7 @@ while [ $# -gt 0 ]; do
         --rootfs)      ROOTFS_IMG="${2:?--rootfs needs a file}"; shift 2 ;;
         --release)     RELEASE="${2:?--release needs a tag}"; shift 2 ;;
         --backup-dir)  BACKUP_DIR="${2:?--backup-dir needs a directory}"; shift 2 ;;
+        --system-only) BACKUP_FULL=0; shift ;;
         --skip-backup) SKIP_BACKUP=1; shift ;;
         --no-wifi)     export OPENASTRO_WIFI=no; shift ;;
         --timeout)     TIMEOUT="${2:?--timeout needs seconds}"; shift 2 ;;
@@ -143,18 +148,42 @@ esac
 
 # An existing backup only counts if it can really bring the stock firmware
 # back: stock rootfs inside, and it matches its .sha256 (find_stock_backup).
+# One without the SYNLINK partition is not enough while a full one can still
+# be made: Ara may format that partition later.
+backup_first() {
+    local avail_kb need_kb hint
+    mkdir -p "$BACKUP_DIR"
+    avail_kb="$(df -Pk "$BACKUP_DIR" | awk 'NR==2{print $4}')"
+    need_kb="$(backup_need_kb "$UMS_DEV" "$BACKUP_FULL")"
+    if [ "$avail_kb" -lt "$need_kb" ]; then
+        hint="Use --backup-dir to save to a bigger disk."
+        [ "$BACKUP_FULL" = 1 ] && hint="$hint
+    Or use --system-only to leave out your photos and videos ($(gb "$SYSTEM_SECTORS"))."
+        die "not enough space in $BACKUP_DIR for the backup: need $(gb $((need_kb * 2))), have $(gb $((avail_kb * 2))); nothing was written.
+    $hint"
+    fi
+    do_backup "$UMS_DEV" "$BACKUP_DIR" "$BACKUP_FULL"
+}
+
 if [ "$SKIP_BACKUP" = 1 ]; then
     warn "--skip-backup: installing without a backup"
 elif EXISTING="$(find_stock_backup "$BACKUP_DIR")"; then
     ok "you already have a good stock backup: $(basename "$EXISTING")"
+    if [ "$BACKUP_FULL" = 1 ] && ! backup_is_full "$EXISTING" "$UMS_DEV"; then
+        warn "It does not include your photos and videos."
+        if [ "$KIND" = stock ]; then
+            info "Making a full backup now. (--system-only skips this.)"
+            backup_first
+        else
+            info "Installing leaves them alone, but if you format the SYNLINK partition"
+            info "later they are gone. To save them first, stop here and run:"
+            info "  sudo scripts/backup --output synlink-backup-araos"
+        fi
+    fi
 elif [ "$KIND" = stock ]; then
     info "There is no good stock backup in $BACKUP_DIR yet."
     info "Making one first: it is the only way back to the stock firmware."
-    mkdir -p "$BACKUP_DIR"
-    AVAIL_KB="$(df -Pk "$BACKUP_DIR" | awk 'NR==2{print $4}')"
-    [ "$AVAIL_KB" -ge $(( SYSTEM_SECTORS / 2 + 102400 )) ] \
-        || die "not enough space in $BACKUP_DIR for the backup (~13 GB); nothing was written."
-    do_backup "$UMS_DEV" "$BACKUP_DIR" 0
+    backup_first
 else
     warn "There is no good stock backup in $BACKUP_DIR, and the SynLink no"
     info "longer has the stock firmware on it, so one can't be made now."
