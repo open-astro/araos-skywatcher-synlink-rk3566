@@ -54,6 +54,20 @@ give_back() {
     fi
 }
 
+gb() { awk -v s="$1" 'BEGIN{printf "%.1f GB", s * 512 / 1e9}'; }   # gb <sectors>
+
+# The last thing a script prints: unmistakably finished.
+finished() {
+    echo
+    echo "${GRN}${BOLD}============================================================${RST}"
+    echo "${GRN}${BOLD}  FINISHED: $*${RST}"
+    echo "${GRN}${BOLD}============================================================${RST}"
+    echo
+}
+
+# Copy or hash with a percentage and the time left; see lib/progress.py.
+progress() { python3 -I "$REPODIR/scripts/lib/progress.py" "$@"; }
+
 ask_yes() {   # ask_yes "question" -> 0 on y/Y (default no); ASSUME_YES=1 skips
     [ "${ASSUME_YES:-0}" = 1 ] && return 0
     local a; read -rp "    $1 [y/N] " a
@@ -79,11 +93,11 @@ check_deps() {
         mapfile -t need < <(printf '%s\n' "${need[@]}" | sort -u)
         command -v apt-get >/dev/null \
             || die "missing: ${need[*]} - install them and re-run."
-        info "installing: ${need[*]}"
+        info "installing: ${need[*]} (can take a few minutes)..."
         DEBIAN_FRONTEND=noninteractive apt-get update -qq
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${need[@]}" >/dev/null
     fi
-    ok "build tools, libusb, python3, curl, xz"
+    ok "the tools this script needs are installed"
 }
 
 # -------------------------------------------------------- rk-flashtool -----
@@ -192,18 +206,22 @@ wait_until() {
 
 maskrom_instructions() {
     cat <<'EOF'
-    Put the SynLink in Maskrom (photos in README.md):
+    Your turn: start the SynLink in Maskrom, its USB recovery mode.
+    (Photo of the pads: README.md, "Step 2".)
 
-      1. Unplug the 12 V power AND the USB-C cable; wait 10 seconds.
-      2. Plug the USB-C cable into this machine.
-      3. Short the two LEFT pads of the 4-pad row marked "MASKROOM ... RECOVERY"
-         (pad 1 = GND, pad 2 = MASKROM) and keep holding.
-      4. Plug in the 12 V power. KEEP HOLDING until this machine sees
-         "Fuzhou Rockchip" (on a VM: until VMware offers it - connect it to
-         the VM, then let go). If "SynLink Storage" shows up instead, it
-         booted normally: unplug everything and try again.
+      1. Unplug the 12 V power AND the USB-C cable. Wait 10 seconds.
+      2. Connect the SynLink's USB-C port to this computer.
+      3. Find the row of 4 small pads marked "MASKROOM ... RECOVERY".
+         Join the two LEFT pads with tweezers or a wire, and keep holding.
+      4. Still holding, plug in the 12 V power.
+      5. Keep holding until this script says "SynLink found", then let go.
 
-    This script carries on by itself as soon as the device appears.
+    On a VM: when "Fuzhou Rockchip" appears, connect it to the VM.
+    If "SYNLINK Storage" appears instead, the SynLink started normally:
+    go back to 1 and try again.
+
+    Waiting for the SynLink. There is nothing to press here: the script
+    carries on by itself.
 EOF
 }
 
@@ -218,27 +236,28 @@ enter_ums() {
     fi
     if UMS_DEV="$(ums_disk)"; then
         only_one_ums_disk
-        ok "SynLink already in USB disk (UMS) mode: $UMS_DEV"
+        ok "SynLink already connected as a USB disk: $UMS_DEV"
         return 0
     fi
-    step "Waiting for the SynLink in Maskrom mode"
+    step "Connect the SynLink in Maskrom mode"
     if ! maskrom_present; then
         maskrom_instructions
         wait_until "the SynLink in Maskrom (USB 2207:350a)" maskrom_present
     fi
-    ok "Maskrom device found"
-    step "Switching it to USB disk (UMS) mode"
+    ok "SynLink found. You can let go of the pads now."
+    step "Opening the SynLink's storage as a USB disk"
     sleep 1
     # db reports failure here by design: the loader resets the chip
     # mid-transfer, then the stock U-Boot starts the USB disk.
     "$TOOL" db "$UMS_LOADER" >/dev/null 2>&1 || true
-    info "loader sent; waiting for the USB disk (about 10 s)..."
+    info "waiting for the USB disk to appear (about 10 seconds)..."
+    info "On a VM: connect \"Fuzhou Rockchip\" to the VM again if asked."
     wait_until "the SynLink USB disk (2207:0010)" ums_disk_present
     udevadm settle 2>/dev/null || true
     only_one_ums_disk
     UMS_DEV="$(ums_disk)"
     sleep 2
-    ok "USB disk: $UMS_DEV ($(( $(blockdev --getsz "$UMS_DEV") / 2048 )) MiB)"
+    ok "storage connected: $UMS_DEV ($(gb "$(blockdev --getsz "$UMS_DEV")"))"
 }
 
 # part <disk> <n>: partition device node (sdb -> sdb6, loop0/mmcblk0 -> ...p6)
@@ -273,7 +292,7 @@ check_layout() {
     done <<< "$SYNLINK_PARTS"
     [ "$(lsblk -dno PARTLABEL "$(part "$dev" 8)")" = SYNLINK ] \
         || die "partition 8 is not SYNLINK; nothing was written."
-    ok "stock SynLink partition layout"
+    ok "it is a SynLink, with the expected partitions"
 }
 
 # What is on p6 now: stock (ext4 'linuxroot'), araos (ext4 'rootfs'), or ?
@@ -287,37 +306,27 @@ rootfs_kind() {
 
 # write_verified <src> <dev> <seek-sectors> [<skip-sectors> <count-sectors>]
 # Copies src (or a sector range of it) to dev at seek, then reads it back
-# and compares sha256. Dies on any mismatch.
+# and compares sha256. Dies on any mismatch. Both passes show a percentage.
 write_verified() {
     local src="$1" dev="$2" seek="$3" skip="${4:-0}" count="${5:-}"
     local bytes
     if [ -n "$count" ]; then bytes=$((count * 512)); else bytes="$(stat -L -c %s "$src")"; fi
     [ $((bytes % 512)) -eq 0 ] || die "$src is not a whole number of sectors"
     local want got
-    # dd reads exactly the range and exits cleanly; a "tail | head" here
-    # dies of SIGPIPE under pipefail when the range ends before the file.
-    want="$(dd if="$src" bs=4M iflag=skip_bytes,count_bytes skip=$((skip * 512)) count="$bytes" status=none | sha256sum | cut -c1-64)"
-    [ -n "$want" ] || die "could not read $src"
-    # Offsets and length in bytes (iflag/oflag *_bytes) so bs can stay large.
-    dd if="$src" of="$dev" bs=4M iflag=skip_bytes,count_bytes oflag=seek_bytes \
-        skip=$((skip * 512)) seek=$((seek * 512)) count="$bytes" conv=fsync,notrunc status=progress \
-        || die "write to $dev failed"
-    sync
-    # Best effort: drop the page cache so the read-back comes from the disk.
-    # Not allowed everywhere (containers, hardened kernels); O_DIRECT below
-    # gets past the cache either way.
-    { echo 3 > /proc/sys/vm/drop_caches; } 2>/dev/null || true
-    got="$(dd if="$dev" bs=4M iflag=direct,skip_bytes,count_bytes skip=$((seek * 512)) count="$bytes" status=none | sha256sum | cut -c1-64)"
-    [ "$want" = "$got" ] || die "verify FAILED at sector $seek of $dev: wrote $want, read back $got"
-    ok "written and verified (sha256 ${want:0:16}...)"
+    want="$(progress copy --label "Writing " --skip $((skip * 512)) --seek $((seek * 512)) \
+        --count "$bytes" "$src" "$dev")" || die "write to $dev failed"
+    # --direct: the read-back comes from the SynLink, not this computer's cache.
+    got="$(progress hash --label "Checking" --direct --skip $((seek * 512)) \
+        --count "$bytes" "$dev")" || die "could not read back what was written to $dev"
+    [ -n "$want" ] && [ "$want" = "$got" ] || die "verify FAILED at sector $seek of $dev: wrote $want, read back $got"
+    ok "written, and the SynLink's copy matches"
 }
 
-# Leaves the UMS session: flush, eject, tell the user to power-cycle.
+# Ends the UMS session. Only this disk is flushed: a plain "sync" would also
+# wait for everything else this computer is writing.
 leave_ums() {
-    sync
-    [ -n "${SYNLINK_UMS_DEV:-}" ] || eject "$1" 2>/dev/null || true
-    echo
-    info "Power-cycle the SynLink now (unplug the 12 V power, plug it back in)."
+    blockdev --flushbufs "$1" 2>/dev/null || true
+    [ -n "${SYNLINK_UMS_DEV:-}" ] || timeout 30 eject "$1" 2>/dev/null || true
 }
 
 # ------------------------------------------------------------- backup -----
@@ -339,7 +348,7 @@ image_rootfs_label() {
 
 # Newest backup in a directory that can really bring the stock firmware
 # back: covers the system region, holds the stock rootfs, and matches its
-# .sha256 (read in full, about a minute). Prints it, or nothing.
+# .sha256 (read in full). Prints it, or nothing.
 find_stock_backup() {
     local f
     while IFS= read -r f; do
@@ -348,8 +357,8 @@ find_stock_backup() {
             || { warn "$(basename "$f"): too small for the system region, skipped" >&2; continue; }
         [ "$(image_rootfs_label "$f")" = linuxroot ] \
             || { warn "$(basename "$f"): not the stock rootfs, skipped" >&2; continue; }
-        info "checking $(basename "$f") against its sha256 (about a minute)..." >&2
-        [ "$(sha256sum < "$f" | cut -c1-64)" = "$(cut -c1-64 "$f.sha256")" ] \
+        info "checking that your backup $(basename "$f") is undamaged" >&2
+        [ "$(progress hash --label "Checking" "$f")" = "$(cut -c1-64 "$f.sha256")" ] \
             || { warn "$(basename "$f"): does not match its .sha256 (damaged), skipped" >&2; continue; }
         echo "$f"; return 0
     done < <(ls -1t -- "$1"/*-synlink-*.img 2>/dev/null)
@@ -372,11 +381,20 @@ do_backup() {
     mkdir -p "$outdir"
     img="$outdir/$stamp-synlink-$what.img"
     BACKUP_PARTIAL="$img.partial"
-    step "Backing up the $what region: $((sectors / 2048)) MiB (rootfs on the unit: $kind)"
-    info "to $img"
-    info "this takes a while over USB 2 (roughly 10-20 minutes for the system region)"
-    dd if="$dev" of="$BACKUP_PARTIAL" bs=4M iflag=count_bytes count=$((sectors * 512)) \
-        status=progress conv=fsync || die "read from $dev failed"
+    if [ "$full" = 1 ]; then
+        step "Backing up everything on the SynLink ($(gb "$sectors"))"
+        info "This includes your photos and videos. It usually takes about an hour."
+    else
+        step "Backing up the SynLink's firmware ($(gb "$sectors"))"
+        info "Your photos and videos are not included. It usually takes 10 to 20 minutes."
+    fi
+    info "The SynLink is only read, not changed. Leave it plugged in until this"
+    info "script says FINISHED."
+    info "Saving to: $img"
+    echo
+    local sha
+    sha="$(progress copy --label "Copying " --count $((sectors * 512)) "$dev" "$BACKUP_PARTIAL")" \
+        || die "the copy from the SynLink failed"
     [ "$(stat -L -c %s "$BACKUP_PARTIAL")" = $((sectors * 512)) ] || die "backup is short"
     # The failure this replaces: rockusb loaders return 0xCC filler past
     # 32 MiB. Make sure the rootfs superblock is real before trusting it.
@@ -391,8 +409,11 @@ do_backup() {
                <(dd if="$BACKUP_PARTIAL" bs=512 skip="$off" count=2048 status=none) \
             || die "backup differs from the device at sector $off"
     done
+    # The saved file must hold exactly what was read from the SynLink.
+    [ "$(progress hash --label "Checking" "$BACKUP_PARTIAL")" = "$sha" ] \
+        || die "the saved file does not match what was read from the SynLink (disk problem on this computer?)"
     mv "$BACKUP_PARTIAL" "$img"; BACKUP_PARTIAL=""
-    ( cd "$outdir" && sha256sum "$(basename "$img")" > "$(basename "$img").sha256" )
+    echo "$sha  $(basename "$img")" > "$img.sha256"
     {
         echo "Sky-Watcher SynLink (RK3566) eMMC backup - $what region"
         echo "date:       $(date -Iseconds)"
@@ -400,13 +421,15 @@ do_backup() {
         echo "sha256:     $(cut -c1-64 "$img.sha256")"
         echo "covers:     LBA 0..$((sectors - 1)) of $(blockdev --getsz "$dev") (512-byte sectors)"
         echo "rootfs:     $kind ($( [ "$kind" = stock ] && echo "restorable stock firmware" || echo "NOT stock firmware"))"
-        echo "method:     maskrom -> UMS boot-mode loader -> stock U-Boot 'ums mmc 0' -> dd"
-        echo "checked:    size, rootfs ext4 superblock, 8 chunks re-read from the device"
+        echo "method:     maskrom -> UMS boot-mode loader -> stock U-Boot 'ums mmc 0' -> copy"
+        echo "checked:    size, rootfs ext4 superblock, 8 chunks re-read from the device,"
+        echo "            saved file re-read against the sha256 of the data as copied"
         echo "restore:    sudo scripts/restore-stock --image $(basename "$img")"
         echo
         sfdisk -d "$dev" 2>/dev/null | sed -n '/^label/,$p'
     } > "${img%.img}.info.txt"
+    sync "$img.sha256" "${img%.img}.info.txt" 2>/dev/null || true
     give_back "$outdir"
     BACKUP_IMG="$img"
-    ok "backup complete: $(basename "$img") ($(du -h "$img" | cut -f1))"
+    ok "backup saved and checked: $(basename "$img")"
 }

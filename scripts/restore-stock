@@ -57,7 +57,12 @@ echo "${BOLD}Restore the stock SynLink firmware${RST}"
 
 # ------------------------------------------------------------ the backup ---
 
-step "Checking the backup"
+step "Getting this computer ready"
+check_deps
+find_flashtool
+build_ums_loader
+
+step "Checking your backup"
 if [ -z "$IMAGE" ]; then
     IMAGE="$(latest_backup "$BACKUP_DIR")" \
         || die "no backup found in $BACKUP_DIR (pass --image FILE)"
@@ -70,10 +75,10 @@ SIZE_SECTORS=$(( $(stat -L -c %s "$IMAGE") / 512 ))
 [ "$SIZE_SECTORS" -ge "$SYSTEM_SECTORS" ] \
     || die "the backup is too small ($SIZE_SECTORS sectors) to hold the system region"
 if [ -f "$IMAGE.sha256" ]; then
-    info "checking its sha256 (a few minutes for ~13 GB)..."
-    [ "$(sha256sum < "$IMAGE" | cut -c1-64)" = "$(cut -c1-64 "$IMAGE.sha256")" ] \
+    info "reading all of it to make sure it is undamaged"
+    [ "$(progress hash --label "Checking" "$IMAGE")" = "$(cut -c1-64 "$IMAGE.sha256")" ] \
         || die "the backup does not match its .sha256 - it is damaged; nothing was written"
-    ok "sha256 matches"
+    ok "the backup is undamaged"
 else
     warn "no $IMAGE.sha256 to check it against"
     ask_yes "Use it anyway?" || die "stopped; nothing was written."
@@ -82,9 +87,9 @@ fi
 # Is it really stock? The rootfs label in the image says.
 LABEL="$(image_rootfs_label "$IMAGE")"
 if [ "$LABEL" = linuxroot ]; then
-    ok "contains the stock rootfs (ext4 'linuxroot')"
+    ok "it holds the stock Sky-Watcher firmware"
 else
-    warn "the rootfs in this backup is not the stock one (label '$LABEL')"
+    warn "this backup does not hold the stock firmware (rootfs label '$LABEL')"
     ask_yes "Restore it anyway?" || die "stopped; nothing was written."
 fi
 # The backup's GPT must be the stock layout too.
@@ -106,38 +111,54 @@ print('ok')
 PY
 )"
 [ "$GPT_OK" = ok ] || die "the backup's partition table is not the stock SynLink one ($GPT_OK)"
-ok "stock partition table"
+ok "its partition table is the stock SynLink one"
 
 # ------------------------------------------------------------ the device ---
 
-check_deps
-find_flashtool
-build_ums_loader
 enter_ums
 check_layout "$UMS_DEV"
-info "rootfs on the unit now: $(rootfs_kind "$UMS_DEV")"
+case "$(rootfs_kind "$UMS_DEV")" in
+    stock) info "on the SynLink now: the stock firmware" ;;
+    araos) info "on the SynLink now: AraOS" ;;
+    *)     info "on the SynLink now: neither the stock firmware nor AraOS" ;;
+esac
 
 step "Ready to restore"
 if [ "$FULL" = 1 ]; then
-    info "whole system region (LBA 0..$((SYSTEM_SECTORS - 1)), ~12.6 GB) <- $(basename "$IMAGE")"
+    info "--full: this replaces the whole system area, bootloader included"
+    info "($(gb "$SYSTEM_SECTORS")), with your backup $(basename "$IMAGE")."
 else
-    info "p3 boot   <- stock kernel from $(basename "$IMAGE")"
-    info "p6 rootfs <- stock rootfs from $(basename "$IMAGE") (12 GiB, about 10 minutes)"
+    info "This replaces the system on the SynLink (partitions boot and rootfs, $(gb $((P3_SIZE + P6_SIZE))))"
+    info "with your backup $(basename "$IMAGE")."
 fi
-info "The SYNLINK data partition is not touched. Anything AraOS kept on p6 is replaced."
-ask_yes "Restore the stock firmware now?" || die "stopped; nothing was written."
+info "Settings and files saved inside AraOS are erased. Your photos and videos on"
+info "the SYNLINK drive are not touched."
+ask_yes "Restore the backup now?" || die "stopped; nothing was written."
+info "Leave the SynLink plugged in until this script says FINISHED."
 
 if [ "$FULL" = 1 ]; then
-    step "Writing the system region"
+    step "Restoring the whole system area"
+    info "It is written, then read back from the SynLink to check it."
     write_verified "$IMAGE" "$UMS_DEV" 0 0 "$SYSTEM_SECTORS"
 else
-    step "Writing the stock kernel to p3"
+    step "Restoring, part 1 of 2: the kernel"
     write_verified "$IMAGE" "$UMS_DEV" "$P3_START" "$P3_START" "$P3_SIZE"
-    step "Writing the stock rootfs to p6"
+    step "Restoring, part 2 of 2: the system"
+    info "It is written, then read back from the SynLink to check it."
     write_verified "$IMAGE" "$UMS_DEV" "$P6_START" "$P6_START" "$P6_SIZE"
 fi
 
 leave_ums "$UMS_DEV"
-echo
-echo "${BOLD}Stock firmware restored.${RST} It boots as before (the USB-C port shows"
-echo "\"SYNLINK Storage\", and the SynLink app finds it as usual)."
+if [ "$LABEL" = linuxroot ]; then
+    finished "the stock firmware is back on your SynLink"
+    AFTER='It starts as it did before AraOS: the USB-C port shows "SYNLINK Storage",
+    and the SynLink app finds it as usual.'
+else
+    finished "your backup is back on the SynLink"
+    AFTER="It starts as it was when the backup was made."
+fi
+cat <<EOF
+  What to do now:
+    Unplug the SynLink's 12 V power, then plug it back in.
+    $AFTER
+EOF

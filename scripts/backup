@@ -70,7 +70,10 @@ cleanup() {
 trap cleanup EXIT
 trap 'echo; die "interrupted"' INT TERM
 
-step "Checking dependencies"
+echo
+echo "${BOLD}Back up the SynLink${RST}"
+
+step "Getting this computer ready"
 check_deps
 find_flashtool
 build_ums_loader
@@ -80,10 +83,14 @@ check_layout "$UMS_DEV"
 
 KIND="$(rootfs_kind "$UMS_DEV")"
 if [ "$KIND" != stock ]; then
-    warn "the rootfs on this unit is not UMa's stock one ($KIND)."
-    info "A backup now can't bring back the stock firmware. Keep the backup you"
-    info "made before installing AraOS; this one is only a snapshot of today."
-    ask_yes "Back it up anyway?" || die "stopped; nothing was read."
+    if [ "$KIND" = araos ]; then
+        warn "This SynLink is running AraOS, not the stock Sky-Watcher firmware."
+    else
+        warn "This SynLink is not running the stock Sky-Watcher firmware."
+    fi
+    info "This backup will save it as it is now. It can NOT bring the stock"
+    info "firmware back: for that, keep the backup made before installing AraOS."
+    ask_yes "Back it up anyway?" || die "stopped; no backup was made."
 fi
 
 mkdir -p "$OUT_DIR"
@@ -95,7 +102,18 @@ NEED_KB=$(( NEED_SECTORS / 2 + 102400 ))
 
 do_backup "$UMS_DEV" "$OUT_DIR" "$FULL"
 leave_ums "$UMS_DEV"
-echo
-echo "Backup: $BACKUP_IMG"
-echo "        $(basename "${BACKUP_IMG%.img}").info.txt has the details."
-echo "Keep a copy somewhere safe: it is the only way back to the stock firmware."
+finished "your SynLink is backed up"
+cat <<EOF
+  Your backup is these three files, in $(dirname "$BACKUP_IMG"):
+    $(basename "$BACKUP_IMG")   (the backup)
+    $(basename "$BACKUP_IMG").sha256   (its checksum)
+    $(basename "${BACKUP_IMG%.img}").info.txt   (details)
+
+  What to do now:
+    1. Unplug the SynLink's 12 V power, then plug it back in.
+       It starts as it did before; nothing on it was changed.
+    2. Copy the three files to another computer or an external drive.
+EOF
+if [ "$KIND" = stock ]; then
+    echo "       They are the only way back to the stock firmware."
+fi
