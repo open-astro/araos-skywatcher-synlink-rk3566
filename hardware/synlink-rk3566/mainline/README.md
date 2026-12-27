@@ -1,6 +1,6 @@
 # SynLink: AraOS mainline kernel
 
-> **Status: released as a pre-release** (`v2026.12.21`), with the AraOS Debian
+> **Status: released as a pre-release** (since `v2026.12.21`), with the AraOS Debian
 > Trixie rootfs, and tested on hardware. The kernel's first boot test
 > (2026-12-19) used the stock Ubuntu rootfs as a harness; see "Boot test" below.
 
