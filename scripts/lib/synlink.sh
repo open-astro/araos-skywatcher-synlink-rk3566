@@ -20,7 +20,8 @@ UMS_LOADER_SHA256="5ca5b797ea034c6bad600591c711bd79de0247825f2fd55f93b96851c0dcb
 TIMEOUT="${TIMEOUT:-600}"
 
 # Stock SynLink GPT (512-byte sectors), identical on every unit. AraOS writes
-# only p3 (boot) and p6 (rootfs); a backup covers LBA 0 up to SYNLINK.
+# only p3 (boot) and p6 (rootfs). A backup covers the whole eMMC, or with
+# --system-only LBA 0 up to SYNLINK.
 #            name      start     size
 SYNLINK_PARTS="uboot     16384     8192
 misc      24576     8192
@@ -365,9 +366,22 @@ find_stock_backup() {
     return 1
 }
 
+# True if a backup image covers all of <dev>, the SYNLINK partition (photos and
+# videos) included.
+backup_is_full() {   # <image> <dev>
+    [ "$(stat -L -c %s "$1")" -ge $(( $(blockdev --getsz "$2") * 512 )) ]
+}
+
+# Free space a backup needs, in KB: the image plus 100 MB.
+backup_need_kb() {   # <dev> <full:0|1>
+    local sectors="$SYSTEM_SECTORS"
+    [ "$2" = 1 ] && sectors="$(blockdev --getsz "$1")"
+    echo $(( sectors / 2 + 102400 ))
+}
+
 # do_backup <dev> <outdir> <full:0|1>  ->  sets BACKUP_IMG
-# Reads LBA 0 up to SYNLINK (the whole system: boot chain, kernel, recovery,
-# rootfs, oem), or the whole eMMC with full=1, into <outdir>. Writes to a
+# full=1 reads the whole eMMC into <outdir>; full=0 only LBA 0 up to SYNLINK
+# (the system: boot chain, kernel, recovery, rootfs, oem). Writes to a
 # .partial first, so an interrupted read never leaves a file that looks done.
 do_backup() {
     local dev="$1" outdir="$2" full="$3" sectors what kind stamp img
@@ -386,7 +400,8 @@ do_backup() {
         info "This includes your photos and videos. It usually takes about an hour."
     else
         step "Backing up the SynLink's firmware ($(gb "$sectors"))"
-        info "Your photos and videos are not included. It usually takes 10 to 20 minutes."
+        warn "Your photos and videos are NOT included (--system-only)."
+        info "It usually takes 10 to 20 minutes."
     fi
     info "The SynLink is only read, not changed. Leave it plugged in until this"
     info "script says FINISHED."

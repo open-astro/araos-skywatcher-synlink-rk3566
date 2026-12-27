@@ -10,9 +10,8 @@
 #   1. installs what it needs and finds (or builds) rk-flashtool
 #   2. waits for the SynLink in Maskrom, switches it to USB disk mode
 #   3. checks the partition layout is the stock SynLink one
-#   4. copies the system region (everything before the SYNLINK data
-#      partition: boot chain, kernel, recovery, rootfs, oem), or the whole
-#      eMMC with --full
+#   4. copies the whole eMMC: the system and the SYNLINK data partition
+#      (your photos and videos). --system-only leaves SYNLINK out.
 #   5. checks it (size, rootfs superblock, chunks re-read from the device)
 #      and writes a .sha256 and an .info.txt next to it
 #
@@ -25,8 +24,10 @@
 #
 # Options:
 #   -o, --output DIR   where to write the backup (default: <repo>/synlink-backup)
-#   --full             back up the whole eMMC (~62.5 GB) including the SYNLINK
-#                      data partition (your photos and videos)
+#   --system-only      leave out the SYNLINK partition (your photos and videos):
+#                      ~13.2 GB instead of ~62.5 GB, still enough to go back to
+#                      the stock firmware
+#   --full             back up everything (the default; kept for old commands)
 #   --timeout SECS     how long to wait for the device each time (default 600)
 #   -y, --yes          don't ask before backing up a non-stock unit
 #   -h, --help         show this help
@@ -41,13 +42,14 @@ REPODIR="$(cd "$(dirname "$0")/.." && pwd)"
 . "$REPODIR/scripts/lib/synlink.sh"
 
 OUT_DIR="$REPODIR/synlink-backup"
-FULL=0
+FULL=1
 
 usage() { sed -n '/^# Usage:/,/^$/{s/^# \{0,1\}//;p}' "$0"; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
         -o|--output) OUT_DIR="${2:?--output needs a directory}"; shift 2 ;;
+        --system-only) FULL=0; shift ;;
         --full)      FULL=1; shift ;;
         --timeout)   TIMEOUT="${2:?--timeout needs seconds}"; shift 2 ;;
         -y|--yes)    ASSUME_YES=1; shift ;;
@@ -95,10 +97,14 @@ fi
 
 mkdir -p "$OUT_DIR"
 AVAIL_KB="$(df -Pk "$OUT_DIR" | awk 'NR==2{print $4}')"
-if [ "$FULL" = 1 ]; then NEED_SECTORS="$(blockdev --getsz "$UMS_DEV")"; else NEED_SECTORS=$SYSTEM_SECTORS; fi
-NEED_KB=$(( NEED_SECTORS / 2 + 102400 ))
-[ "$AVAIL_KB" -ge "$NEED_KB" ] \
-    || die "not enough space in $OUT_DIR: need $((NEED_KB / 1048576)) GB, have $((AVAIL_KB / 1048576)) GB"
+NEED_KB="$(backup_need_kb "$UMS_DEV" "$FULL")"
+if [ "$AVAIL_KB" -lt "$NEED_KB" ]; then
+    HINT="Use --output to save to a bigger disk."
+    [ "$FULL" = 1 ] && HINT="$HINT
+    Or use --system-only to leave out your photos and videos ($(gb "$SYSTEM_SECTORS"))."
+    die "not enough space in $OUT_DIR: need $(gb $((NEED_KB * 2))), have $(gb $((AVAIL_KB * 2))).
+    $HINT"
+fi
 
 do_backup "$UMS_DEV" "$OUT_DIR" "$FULL"
 leave_ums "$UMS_DEV"
@@ -114,6 +120,9 @@ cat <<EOF
        It starts as it did before; nothing on it was changed.
     2. Copy the three files to another computer or an external drive.
 EOF
+if [ "$FULL" = 0 ]; then
+    echo "       They do not include your photos and videos."
+fi
 if [ "$KIND" = stock ]; then
     echo "       They are the only way back to the stock firmware."
 fi
