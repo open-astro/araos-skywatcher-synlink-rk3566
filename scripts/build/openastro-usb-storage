@@ -4,8 +4,7 @@
 #   openastro-usb-storage start   build the configfs gadget and bind it
 #   openastro-usb-storage stop    unbind and tear it down
 #
-# Exports the SYNLINK data partition (the unit's capture store, mounted at
-# /mnt/data) to whatever the USB-C port is plugged into, the way the stock
+# Exports the SYNLINK data partition (the unit's capture store) to whatever the USB-C port is plugged into, the way the stock
 # firmware's otg.sh did: read-only and removable, so the host can copy images
 # off but can never write to a filesystem the unit itself has mounted. The
 # host sees the partition as it was when it read it; replug to refresh.

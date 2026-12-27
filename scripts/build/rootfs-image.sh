@@ -33,7 +33,8 @@ dd if=/dev/zero of="$ROOTFS_IMG" bs=1M count=0 seek=$ROOTFS_IMG_MB 2>/dev/null
 mkfs.ext4 -L rootfs -q "$ROOTFS_IMG"
 
 MNT="$(mktemp -d /tmp/synlink-rootfs-mount.XXXXXX)"
-trap 'umount "$MNT" 2>/dev/null; rmdir "$MNT" 2>/dev/null' EXIT
+# || true: with set -e a failing umount here would become the exit status.
+trap 'umount "$MNT" 2>/dev/null || true; rmdir "$MNT" 2>/dev/null || true' EXIT
 mount -o loop "$ROOTFS_IMG" "$MNT"
 echo "Copying rootfs contents..."
 cp -a "$ROOTFS"/. "$MNT"/

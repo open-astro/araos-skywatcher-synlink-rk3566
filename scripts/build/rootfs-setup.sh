@@ -15,10 +15,13 @@ set -e
 #
 # Prerequisites:
 #   - Trixie rootfs created via debootstrap at $ROOTFS (see README)
-#   - Stock SynLink system image (UMS capture, starts at LBA 0)
+#   - Stock SynLink system image (a scripts/backup image, starts at LBA 0),
+#     or AP6256_FIRMWARE_DIR: a folder with the three AP6256 files, e.g. copied
+#     from /usr/lib/firmware of a released AraOS SynLink image
 #
 # Usage: sudo scripts/build/rootfs-setup.sh
-# Env:   ROOTFS, STOCK_SYSTEM_IMG, ARMBIAN_KERNEL_DEB (skip the download)
+# Env:   ROOTFS, STOCK_SYSTEM_IMG, AP6256_FIRMWARE_DIR,
+#        ARMBIAN_KERNEL_DEB (skip the download)
 
 REPODIR="$(cd "$(dirname "$0")/../.." && pwd)"
 BASEDIR="$(dirname "$REPODIR")"
@@ -30,12 +33,20 @@ MAINLINE_KVER="6.18.43-current-rockchip64"
 MAINLINE_DEB_NAME="linux-image-current-rockchip64_26.8.1_arm64__6.18.43-S7b92-D16a2-P2f29-C40fc-H2153-HK01ba-Vc222-Be92d-R448a.deb"
 MAINLINE_DEB_URL="https://apt.armbian.com/pool/main/l/linux-6.18.43/$MAINLINE_DEB_NAME"
 MAINLINE_DEB_SHA256="cb29003f4a1ae5b9394d6c9dda9271d5295fc7838312d23700de947ef77a3764"
+# The stock AP6256 files (stock firmware 1.0.6), whichever way they get here.
+AP6256_SHA256="65183113c24d45b3e7d897016dbf27a0ead6b1da0f52bbe231c8c94dc808db69  fw_bcm43456c5_ag.bin
+7c2d9f186371e4863b96ce372d4e885299358dde84063d97f268dccb856cb49e  nvram_ap6256.txt
+26edc9ccddee26f30e0902e56f28bd22d3c7a289983adfd2f39036dcde7c83ee  BCM4345C5.hcd"
 # brcmfmac tries the board-specific name first: the DT's first compatible.
 DT_COMPAT="skywatcher,synlink-rk3566"
 
 echo "Base directory: $BASEDIR"
 echo "Rootfs:         $ROOTFS"
-echo "Stock image:    $STOCK_SYSTEM_IMG"
+if [ -n "${AP6256_FIRMWARE_DIR:-}" ]; then
+    echo "Firmware from:  $AP6256_FIRMWARE_DIR"
+else
+    echo "Stock image:    $STOCK_SYSTEM_IMG"
+fi
 
 [ "$(id -u)" = 0 ] || { echo "ERROR: run as root (sudo)"; exit 1; }
 if [ ! -d "$ROOTFS/etc" ]; then
@@ -43,7 +54,8 @@ if [ ! -d "$ROOTFS/etc" ]; then
     echo "Run debootstrap first."
     exit 1
 fi
-[ -f "$STOCK_SYSTEM_IMG" ] || { echo "ERROR: stock system image not found: $STOCK_SYSTEM_IMG"; exit 1; }
+[ -n "${AP6256_FIRMWARE_DIR:-}" ] || [ -f "$STOCK_SYSTEM_IMG" ] \
+    || { echo "ERROR: stock system image not found: $STOCK_SYSTEM_IMG (or set AP6256_FIRMWARE_DIR)"; exit 1; }
 
 echo "=== Setting up SynLink Debian rootfs ==="
 
@@ -68,6 +80,9 @@ echo "$MAINLINE_DEB_SHA256  $ARMBIAN_KERNEL_DEB" | sha256sum -c --quiet \
 # that range read-only. noload: the stock OS is always power-cut while
 # mounted, so its journal usually needs a replay that a read-only device
 # can't take; the firmware files are long settled.
+# Skipped when AP6256_FIRMWARE_DIR provides the files.
+STOCKMNT=""; STOCKLOOP=""
+if [ -z "${AP6256_FIRMWARE_DIR:-}" ]; then
 read -r P_FIRST P_LAST < <(python3 -I - "$STOCK_SYSTEM_IMG" << 'PY'
 import struct, sys
 with open(sys.argv[1], 'rb') as f:
@@ -85,21 +100,36 @@ PY
 STOCKMNT="$(mktemp -d /tmp/synlink-stock-rootfs.XXXXXX)"
 STOCKLOOP="$(/usr/sbin/losetup -f --show -r -o $((P_FIRST * 512)) \
     --sizelimit $(((P_LAST - P_FIRST + 1) * 512)) "$STOCK_SYSTEM_IMG")"
+fi
 
 # --- Bind mounts for chroot ---
 # ALWAYS undone on exit, error included: a leftover $ROOTFS/dev bind mount is
 # catastrophic - a later "rm -rf $ROOTFS" would descend into the real /dev.
 cleanup() {
     umount -l "$ROOTFS/sys" "$ROOTFS/proc" "$ROOTFS/dev/pts" "$ROOTFS/dev" 2>/dev/null || true
-    umount "$STOCKMNT" 2>/dev/null || true
-    rmdir "$STOCKMNT" 2>/dev/null || true
-    /usr/sbin/losetup -d "$STOCKLOOP" 2>/dev/null || true
+    if [ -n "$STOCKMNT" ]; then
+        umount "$STOCKMNT" 2>/dev/null || true
+        rmdir "$STOCKMNT" 2>/dev/null || true
+    fi
+    if [ -n "$STOCKLOOP" ]; then /usr/sbin/losetup -d "$STOCKLOOP" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
 
-mount -o ro,noload "$STOCKLOOP" "$STOCKMNT"
-[ -f "$STOCKMNT/lib/firmware/fw_bcm43456c5_ag.bin" ] \
-    || { echo "ERROR: $STOCK_SYSTEM_IMG p6 is not the stock SynLink rootfs"; exit 1; }
+if [ -n "${AP6256_FIRMWARE_DIR:-}" ]; then
+    FW_WIFI="$AP6256_FIRMWARE_DIR/fw_bcm43456c5_ag.bin"
+    FW_NVRAM="$AP6256_FIRMWARE_DIR/nvram_ap6256.txt"
+    FW_BT="$AP6256_FIRMWARE_DIR/BCM4345C5.hcd"
+else
+    mount -o ro,noload "$STOCKLOOP" "$STOCKMNT"
+    FW_WIFI="$STOCKMNT/lib/firmware/fw_bcm43456c5_ag.bin"
+    FW_NVRAM="$STOCKMNT/lib/firmware/nvram_ap6256.txt"
+    FW_BT="$STOCKMNT/lib/firmware/bcm_bt/BCM4345C5.hcd"
+fi
+for f in "$FW_WIFI" "$FW_NVRAM" "$FW_BT"; do
+    [ -f "$f" ] || { echo "ERROR: AP6256 firmware file missing: $f"; exit 1; }
+    grep -qxF "$(sha256sum < "$f" | cut -c1-64)  $(basename "$f")" <<< "$AP6256_SHA256" \
+        || { echo "ERROR: $f is not the tested stock file (sha256 differs)"; exit 1; }
+done
 
 mount --bind /dev "$ROOTFS/dev"
 mount --bind /dev/pts "$ROOTFS/dev/pts"
@@ -134,13 +164,16 @@ EOF
 #   rootfs  (p6, 12 GiB)  /         this image; grown to fill p6 on first boot
 #   oem     (p7)          -         UMa's factory-restore data, left untouched
 #   SYNLINK (p8, ~46 GB)  /mnt/data exFAT capture store, also what the USB-C
-#                                   port exports (openastro-usb-storage)
+#                                   port exports (openastro-usb-storage).
+#                                   noauto: Ara mounts it itself to save frames
+#                                   there, and refuses it while it is mounted
+#                                   anywhere else. By hand: sudo mount /mnt/data
 # x-systemd.growfs: rootfs-image.sh makes a 4 GiB filesystem, written raw into
 # the 12 GiB p6; systemd-growfs-root resizes it online on first boot.
 cat > "$ROOTFS/etc/fstab" << 'EOF'
 # <file system>      <mount point>  <type>  <options>                                       <dump> <pass>
 PARTLABEL=rootfs     /              ext4    defaults,noatime,x-systemd.growfs               0      1
-PARTLABEL=SYNLINK    /mnt/data      exfat   uid=1000,gid=1000,umask=0022,noatime,nofail     0      0
+PARTLABEL=SYNLINK    /mnt/data      exfat   uid=1000,gid=1000,umask=0022,noatime,nofail,noauto  0   0
 EOF
 mkdir -p "$ROOTFS/mnt/data"
 
@@ -264,6 +297,15 @@ for pkg in dnsmasq-base polkitd wireless-regdb iw wpasupplicant; do
     fi
 done
 
+# --- exFAT tools ---
+# Ara checks (fsck.exfat) and formats (mkfs.exfat) the exFAT SYNLINK partition
+# and USB drives with these; the kernel driver alone can only mount them.
+if ! chroot "$ROOTFS" dpkg -s exfatprogs >/dev/null 2>&1; then
+    echo "Installing exfatprogs..."
+    chroot "$ROOTFS" /bin/bash -c "DEBIAN_FRONTEND=noninteractive apt-get install -y exfatprogs" \
+        || echo "WARNING: could not install exfatprogs."
+fi
+
 # --- Time sync ---
 if ! chroot "$ROOTFS" dpkg -s systemd-timesyncd >/dev/null 2>&1; then
     chroot "$ROOTFS" /bin/bash -c "DEBIAN_FRONTEND=noninteractive apt-get install -y systemd-timesyncd" \
@@ -373,9 +415,9 @@ chroot "$ROOTFS" depmod -a "$MAINLINE_KVER"
 echo "Installing AP6256 firmware..."
 FW="$ROOTFS/usr/lib/firmware"
 mkdir -p "$FW/brcm"
-install -m 644 "$STOCKMNT/lib/firmware/fw_bcm43456c5_ag.bin"   "$FW/fw_bcm43456c5_ag.bin"
-install -m 644 "$STOCKMNT/lib/firmware/nvram_ap6256.txt"       "$FW/nvram_ap6256.txt"
-install -m 644 "$STOCKMNT/lib/firmware/bcm_bt/BCM4345C5.hcd"   "$FW/BCM4345C5.hcd"
+install -m 644 "$FW_WIFI"  "$FW/fw_bcm43456c5_ag.bin"
+install -m 644 "$FW_NVRAM" "$FW/nvram_ap6256.txt"
+install -m 644 "$FW_BT"    "$FW/BCM4345C5.hcd"
 # Keep the stock nvram as is, ccode=DE included: under ccode=US (rev 0) this
 # firmware never beacons on 5 GHz, so the 5 GHz hotspot is invisible. The
 # country the user picks goes to the kernel regdom (cfg80211), not the nvram.
@@ -402,9 +444,8 @@ install -m 755 "$REPODIR/scripts/build/openastro-usb-storage" \
 cat > "$ROOTFS/etc/systemd/system/openastro-usb-storage.service" << 'EOF'
 [Unit]
 Description=OpenAstro: USB-C storage drive (SYNLINK partition, read-only)
-# Wait for udev's by-partlabel link: /mnt/data is nofail, so local-fs.target
-# alone doesn't order this after the SYNLINK partition appears (lost the race
-# on a warm reboot, 2026-12-20).
+# Wait for udev's by-partlabel link: nothing in local-fs.target waits for the
+# SYNLINK partition (lost the race on a warm reboot, 2026-12-20).
 Wants=dev-disk-by\x2dpartlabel-SYNLINK.device
 After=dev-disk-by\x2dpartlabel-SYNLINK.device
 After=systemd-modules-load.service systemd-udevd.service local-fs.target
@@ -527,10 +568,10 @@ ln -s /etc/machine-id "$ROOTFS/var/lib/dbus/machine-id"
 # --- Required pieces ---
 # The steps above warn and carry on so one run shows every problem at once;
 # here the build stops if any of them failed. An image without WiFi, Bluetooth,
-# mDNS or AlpacaBridge looks fine until it is in the field.
+# mDNS, exFAT tools or AlpacaBridge looks fine until it is in the field.
 missing=""
 required="network-manager wpasupplicant dnsmasq-base polkitd wireless-regdb iw
-          openssh-server systemd-timesyncd avahi-daemon libnss-mdns bluez"
+          openssh-server systemd-timesyncd avahi-daemon libnss-mdns bluez exfatprogs"
 [ "$INSTALL_ALPACABRIDGE" = yes ] && required="$required alpacabridge"
 for pkg in $required; do
     chroot "$ROOTFS" dpkg -s "$pkg" >/dev/null 2>&1 || missing="$missing $pkg"
