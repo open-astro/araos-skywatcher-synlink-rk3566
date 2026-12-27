@@ -178,6 +178,8 @@ sudo scripts/backup --output /media/$USER/MyDrive/synlink-backup
 
 > Tested on a real SynLink (2026-12-20): stock → backup → AraOS in one session, both partitions verified, AraOS booted in about 35 seconds with the hotspot up. The AlpacaBridge 7.0.0 Beta 4 image was installed and checked the same way on 2026-12-21, including the dew heaters and sensors through the SynLink Switch.
 
+**Disk space:** have about **20 GB** free on the computer: about 13 GB for the stock backup if you don't have one yet, and the rest for the AraOS download and a working copy of it.
+
 ```bash
 sudo scripts/install
 ```
@@ -189,7 +191,9 @@ It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and t
 3. **If there's no backup in `synlink-backup/` yet** and the unit still runs the stock firmware, it backs it up first, in the same session. An existing backup is never overwritten.
 4. It writes both partitions and reads each one back to verify it, with a percentage and the time left for each pass. When it says **FINISHED**, power-cycle the SynLink.
 
-After the first boot (about a minute): hostname `openastro`, user **astro / astro** (change it with `passwd`), `ssh astro@openastro.local` over Ethernet (a USB Ethernet adapter in a USB-A port) or the hotspot, and the `SYNLINK` partition shows up read-only over USB-C.
+After the first boot (about a minute): hostname `openastro`, user **astro / astro** (change it with `passwd`), `ssh astro@openastro.local` over Ethernet (a USB Ethernet adapter in a USB-A port) or the hotspot, and the `SYNLINK` partition shows up read-only over USB-C. AlpacaBridge is at `http://openastro.local:6800`.
+
+> **Installed `v2026.12.21`?** That is the newest release for now, so it's what the installer gives you. Its update channel is set up wrong: do the [quick fix](#fix-the-update-channel-on-v20261221) once after the first boot.
 
 ```
 sudo scripts/install [options]
@@ -200,6 +204,7 @@ sudo scripts/install [options]
   --backup-dir DIR   where backups live (default: ./synlink-backup)
   --skip-backup      don't back up even if there's no backup (not recommended)
   --no-wifi          don't set up the WiFi hotspot
+  --timeout SECS     how long to wait for the device each time (default 600)
   -y, --yes          don't ask for confirmation
 ```
 
@@ -214,9 +219,9 @@ Open `http://openastro.local:6800`, go to **Server Info** and find **Software Up
 
 Either way you get finished versions of the other OpenAstro programs, such as Ara Server, never their betas. If you want to test those betas too, delete `/etc/apt/preferences.d/openastro-beta.pref` and keep the channel on Beta.
 
-### Already installed? Check this once
+### Fix the update channel on v2026.12.21
 
-The image from 2026-12-21 (`v2026.12.21`) has a mistake: it follows the betas while AlpacaBridge says **Stable**, and choosing Stable changes nothing. To see if yours has it, log in (`ssh astro@openastro.local`) and run:
+The image from 2026-12-21 (`v2026.12.21`) has a mistake, no matter when you installed it: it follows the betas while AlpacaBridge says **Stable**, and choosing Stable changes nothing. To see if yours has it, log in (`ssh astro@openastro.local`) and run:
 
 ```bash
 cat /etc/apt/sources.list.d/openastro.list
@@ -287,12 +292,15 @@ sudo scripts/restore-stock
 
 It takes the newest backup in `synlink-backup/` (or `--image FILE`), checks its sha256, that it holds the stock rootfs and the stock partition table, then puts the SynLink in USB disk mode and writes back the two partitions AraOS replaced, `boot` and `rootfs`, verifying each, with a percentage and the time left. When it says **FINISHED**, power-cycle the SynLink. With `--full` it writes the whole system region from the backup instead (for a unit whose other partitions were damaged). The `SYNLINK` partition with your images is never written.
 
+**Settings and files saved inside AraOS are erased**, so copy anything you want to keep off the SynLink first.
+
 ```
 sudo scripts/restore-stock [options]
 
   --image FILE       backup image to restore (default: newest in --backup-dir)
   --backup-dir DIR   where backups live (default: ./synlink-backup)
   --full             restore the whole system region, not just boot + rootfs
+  --timeout SECS     how long to wait for the device each time (default 600)
   -y, --yes          don't ask for confirmation
 ```
 
