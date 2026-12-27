@@ -123,6 +123,7 @@ build_ums_loader
 # The WiFi profile goes into a copy, so the image stays untouched.
 step "WiFi hotspot"
 COPY_DIR="$(pick_workdir "$ROOTFS_IMG")" || die "need ~4.5 GB free for a working copy of the rootfs (set TMPDIR)"
+info "making a working copy of the AraOS system (can take a minute)..."
 ROOTFS_COPY="$(mktemp "$COPY_DIR/synlink-rootfs-XXXXXX.img")"
 cp --sparse=always "$ROOTFS_IMG" "$ROOTFS_COPY"
 configure_wifi_in_image "$ROOTFS_COPY" || die "WiFi setup failed; nothing was written."
@@ -132,7 +133,11 @@ configure_wifi_in_image "$ROOTFS_COPY" || die "WiFi setup failed; nothing was wr
 enter_ums
 check_layout "$UMS_DEV"
 KIND="$(rootfs_kind "$UMS_DEV")"
-info "rootfs on the unit now: $KIND"
+case "$KIND" in
+    stock) info "on the SynLink now: the stock firmware" ;;
+    araos) info "on the SynLink now: AraOS" ;;
+    *)     info "on the SynLink now: neither the stock firmware nor AraOS" ;;
+esac
 
 # ------------------------------------------------------------ 3. backup ---
 
@@ -141,38 +146,42 @@ info "rootfs on the unit now: $KIND"
 if [ "$SKIP_BACKUP" = 1 ]; then
     warn "--skip-backup: installing without a backup"
 elif EXISTING="$(find_stock_backup "$BACKUP_DIR")"; then
-    ok "verified stock backup kept: $(basename "$EXISTING") (not overwritten)"
+    ok "you already have a good stock backup: $(basename "$EXISTING")"
 elif [ "$KIND" = stock ]; then
-    info "No verified stock backup in $BACKUP_DIR, and this unit runs the stock firmware."
-    info "Backing it up first: it is the only way back to stock."
+    info "There is no good stock backup in $BACKUP_DIR yet."
+    info "Making one first: it is the only way back to the stock firmware."
     mkdir -p "$BACKUP_DIR"
     AVAIL_KB="$(df -Pk "$BACKUP_DIR" | awk 'NR==2{print $4}')"
     [ "$AVAIL_KB" -ge $(( SYSTEM_SECTORS / 2 + 102400 )) ] \
         || die "not enough space in $BACKUP_DIR for the backup (~13 GB); nothing was written."
     do_backup "$UMS_DEV" "$BACKUP_DIR" 0
 else
-    warn "no verified stock backup in $BACKUP_DIR, and the unit is not running the stock firmware ($KIND)."
-    info "If you have a stock backup elsewhere, put it in $BACKUP_DIR first."
+    warn "There is no good stock backup in $BACKUP_DIR, and the SynLink no"
+    info "longer has the stock firmware on it, so one can't be made now."
+    info "If you have a stock backup elsewhere, put it in that folder first."
     ask_yes "Install without a stock backup?" || die "stopped; nothing was written."
 fi
 
 # ------------------------------------------------------------- 4. write ---
 
-step "Ready to write AraOS"
-info "p3 boot   <- $(basename "$BOOT_IMG")"
-info "p6 rootfs <- $(basename "$ROOTFS_IMG") (+ WiFi settings)"
-info "U-Boot, oem and the SYNLINK data partition are not touched."
+step "Ready to install AraOS"
+info "This replaces the system on the SynLink (partitions boot and rootfs)."
+info "Your photos and videos, the bootloader and everything else are not touched."
 ask_yes "Write AraOS to the SynLink now?" || die "stopped; nothing was written."
 
-step "Writing the kernel boot image to p3"
+info "Leave the SynLink plugged in until this script says FINISHED."
+step "Installing, part 1 of 2: the kernel"
 write_verified "$BOOT_IMG" "$UMS_DEV" "$P3_START"
-step "Writing the AraOS rootfs to p6 (a few minutes)"
+step "Installing, part 2 of 2: the AraOS system"
+info "It is written, then read back from the SynLink to check it."
 write_verified "$ROOTFS_COPY" "$UMS_DEV" "$P6_START"
 
 leave_ums "$UMS_DEV"
+finished "AraOS is installed"
 cat <<EOF
-
-${BOLD}AraOS is installed.${RST} After the power-cycle (first boot takes about a minute):
+  What to do now:
+    Unplug the SynLink's 12 V power, then plug it back in.
+    The first start takes about a minute. Then:
 
   Hostname: openastro   (ssh astro@openastro.local)
   User:     astro / astro   - change it:  passwd

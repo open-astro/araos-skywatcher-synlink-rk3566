@@ -118,22 +118,24 @@ In Maskrom the Linux system isn't running, so the power LED won't show its usual
 As soon as the computer sees the device (USB ID `2207:350a`), the script carries on by itself:
 
 ```
-==> Waiting for the SynLink in Maskrom mode
-    OK Maskrom device found
-==> Switching it to USB disk (UMS) mode
-    loader sent; waiting for the USB disk (about 10 s)...
-    OK USB disk: /dev/sdb (59640 MiB)
-    OK stock SynLink partition layout
-==> Backing up the system region: 12592 MiB (rootfs on the unit: stock)
+    OK SynLink found. You can let go of the pads now.
+
+==> Opening the SynLink's storage as a USB disk
+    waiting for the USB disk to appear (about 10 seconds)...
+    OK storage connected: /dev/sdb (62.5 GB)
+    OK it is a SynLink, with the expected partitions
+
+==> Backing up the SynLink's firmware (13.2 GB)
+    Copying   [#####-------]  45%  5.9 of 13.2 GB  18 MB/s  about 7 min left
 ```
 
 On a VM, connect the device to the VM **both** times it appears (once as "Fuzhou Rockchip", once as a USB disk). See [Using a VM](#using-a-vm).
 
-The normal backup takes roughly **10 to 20 minutes** over USB 2.0, `--full` about an hour.
+The normal backup takes roughly **10 to 20 minutes** over USB 2.0, `--full` about an hour. The script shows a percentage and the time left while it copies, then again while it checks the saved file. Leave the SynLink plugged in until it says **FINISHED**.
 
 ### Step 5: Done
 
-When it finishes, the script prints where the backup is and asks you to **power-cycle the SynLink** (unplug the 12 V power and plug it back in); it then boots its normal firmware. By default the backup goes in `synlink-backup/` inside this folder:
+When it says **FINISHED**, the script prints where the backup is and asks you to **power-cycle the SynLink** (unplug the 12 V power and plug it back in); it then boots its normal firmware. By default the backup goes in `synlink-backup/` inside this folder:
 
 ```
 synlink-backup/
@@ -142,7 +144,7 @@ synlink-backup/
 └── 20261220-160000-synlink-system.info.txt     what's in it, partition table
 ```
 
-Before it calls the backup done, the script checks that the image is the right size, that the rootfs in it is real (Rockchip's loaders pad unreadable areas with filler) and re-reads 8 chunks from the device to compare.
+Before it calls the backup done, the script checks that the image is the right size, that the rootfs in it is real (Rockchip's loaders pad unreadable areas with filler), re-reads 8 chunks from the device to compare, and reads the saved file back in full to check it holds exactly what was copied.
 
 Close the case. The SynLink works exactly as before.
 
@@ -185,7 +187,7 @@ It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and t
 1. It downloads the newest AraOS release from GitHub (pre-releases included) into `images/<tag>/`, checks each file against its sha256 and unpacks it; a second run reuses the download, even offline. `--release TAG` picks a release; `--boot` and `--rootfs` use images you built yourself instead (`../synlink-image/` from `scripts/build/`). Then it sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, on 2.4 GHz channel 6 so every phone and laptop sees it (switch to 5 GHz and set your country in AlpacaBridge). Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
 2. It waits for Maskrom ([Step 4](#step-4-put-the-synlink-into-maskrom)) and switches the SynLink to USB disk mode, exactly as the backup does.
 3. **If there's no backup in `synlink-backup/` yet** and the unit still runs the stock firmware, it backs it up first, in the same session. An existing backup is never overwritten.
-4. It writes both partitions and reads each one back to verify it, then asks you to power-cycle the SynLink.
+4. It writes both partitions and reads each one back to verify it, with a percentage and the time left for each pass. When it says **FINISHED**, power-cycle the SynLink.
 
 After the first boot (about a minute): hostname `openastro`, user **astro / astro** (change it with `passwd`), `ssh astro@openastro.local` over Ethernet (a USB Ethernet adapter in a USB-A port) or the hotspot, and the `SYNLINK` partition shows up read-only over USB-C.
 
@@ -283,7 +285,7 @@ On a Mac, the VM's USB controller needs to be USB 2.0 or 3.x (the VMware default
 sudo scripts/restore-stock
 ```
 
-It takes the newest backup in `synlink-backup/` (or `--image FILE`), checks its sha256, that it holds the stock rootfs and the stock partition table, then puts the SynLink in USB disk mode and writes back the two partitions AraOS replaced, `boot` and `rootfs`, verifying each. With `--full` it writes the whole system region from the backup instead (for a unit whose other partitions were damaged). The `SYNLINK` partition with your images is never written.
+It takes the newest backup in `synlink-backup/` (or `--image FILE`), checks its sha256, that it holds the stock rootfs and the stock partition table, then puts the SynLink in USB disk mode and writes back the two partitions AraOS replaced, `boot` and `rootfs`, verifying each, with a percentage and the time left. When it says **FINISHED**, power-cycle the SynLink. With `--full` it writes the whole system region from the backup instead (for a unit whose other partitions were damaged). The `SYNLINK` partition with your images is never written.
 
 ```
 sudo scripts/restore-stock [options]
@@ -312,6 +314,9 @@ The disk that appeared doesn't have the SynLink's partition table, so the script
 
 **"not enough space"**
 Free some space or use `--output` to point at a disk with at least 14 GB free (63 GB for `--full`).
+
+**The progress line says "no data for ..."**
+The SynLink has stopped answering for the moment. If the time keeps climbing for more than a minute or two, press Ctrl-C, check the cable (and on a VM, that the device is still connected to the VM) and run the script again.
 
 **The read stops partway**
 The script deletes the incomplete file. Re-run `sudo scripts/backup`. If the SynLink is still showing up as a USB disk, the script picks up from there. Otherwise, enter Maskrom again.

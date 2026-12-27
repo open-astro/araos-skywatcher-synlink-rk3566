@@ -92,7 +92,7 @@ fetch_release() {
         ok "$name.xz downloaded, sha256 matches"
         # conv=sparse keeps the rootfs's empty space as holes: ~1 GB on disk
         # instead of 4 GB.
-        xz -dc "$dir/$name.xz" | dd of="$dir/$name.part" bs=1M iflag=fullblock conv=sparse status=none \
+        progress cat --label "Unpacking" "$dir/$name.xz" | xz -dc | dd of="$dir/$name.part" bs=1M iflag=fullblock conv=sparse status=none \
             || { rm -f "$dir/$name.part"; die "could not unpack $name.xz"; }
         mv "$dir/$name.part" "$dir/$name"
         rm -f "$dir/$name.xz"
