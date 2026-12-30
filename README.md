@@ -187,7 +187,7 @@ Your files are then in `/mnt/synlink-photos`. When you're done, run `sudo umount
 
 ## Install AraOS
 
-> Tested on a real SynLink (2026-12-20): stock → backup → AraOS in one session, both partitions verified, AraOS booted in about 35 seconds with the hotspot up. The AlpacaBridge 7.0.0 Beta 4 image was installed and checked the same way on 2026-12-21, including the dew heaters and sensors through the SynLink Switch.
+> Tested on a real SynLink (2026-12-20): stock → backup → AraOS in one session, both partitions verified, AraOS booted in about 35 seconds with the hotspot up. The AlpacaBridge 7.0.0 Beta 4 image was installed and checked the same way on 2026-12-21, including the dew heaters and sensors through the SynLink Switch. The AlpacaBridge 7.0.0 image was installed on 2026-12-30: it started normally and rejoined home WiFi on 7 out of 7 restarts.
 
 **Disk space:** have about **70 GB** free on the computer: about 63 GB for the full backup if you don't have one yet, and the rest for the AraOS download and a working copy of it. With `--system-only` about 20 GB is enough, but your photos and videos aren't backed up.
 
@@ -211,7 +211,7 @@ The SynLink either runs its own hotspot or joins a WiFi network. It has one WiFi
 - **Joined to a WiFi network** (2.4 or 5 GHz): the `OpenAstro-XXXX` hotspot is off. Reach the SynLink through that network at `http://openastro.local:6800`.
 - **Hotspot on** (2.4 or 5 GHz, your choice in AlpacaBridge): the SynLink isn't on your WiFi network. Join the hotspot and open `http://172.24.1.1:6800`.
 - **No saved network connects**, for example at a dark site: the hotspot is the fallback and comes back on.
-- **After a restart**, the SynLink looks for your saved network for about 30 seconds, then starts the hotspot if it can't join. If your router comes on later than that, for example after a power cut, restart the SynLink or join the hotspot and pick your network in AlpacaBridge. (Images up to `v2026.12.27` don't wait and can start on the hotspot even with your router in range.)
+- **After a restart**, the SynLink looks for your saved network for about 30 seconds, then starts the hotspot if it can't join. With a wrong saved password, for example after you change it on your router, this takes about 90 seconds, and AlpacaBridge starts about a minute late. If your router comes on later than that, for example after a power cut, restart the SynLink or join the hotspot and pick your network in AlpacaBridge. (Images up to `v2026.12.27` don't wait and can start on the hotspot even with your router in range.)
 
 To use the hotspot and your own network together, connect the SynLink to your network over Ethernet.
 
