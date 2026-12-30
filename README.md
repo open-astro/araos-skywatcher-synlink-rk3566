@@ -211,7 +211,7 @@ The SynLink either runs its own hotspot or joins a WiFi network. It has one WiFi
 - **Joined to a WiFi network** (2.4 or 5 GHz): the `OpenAstro-XXXX` hotspot is off. Reach the SynLink through that network at `http://openastro.local:6800`.
 - **Hotspot on** (2.4 or 5 GHz, your choice in AlpacaBridge): the SynLink isn't on your WiFi network. Join the hotspot and open `http://172.24.1.1:6800`.
 - **No saved network connects**, for example at a dark site: the hotspot is the fallback and comes back on.
-- **After a restart**, the SynLink can come up on its hotspot even though your network is saved. If `openastro.local` doesn't answer, look for the hotspot, join it and pick your network again in AlpacaBridge.
+- **After a restart**, the SynLink looks for your saved network for about 30 seconds, then starts the hotspot if it can't join. If your router comes on later than that, for example after a power cut, restart the SynLink or join the hotspot and pick your network in AlpacaBridge. (Images up to `v2026.12.27` don't wait and can start on the hotspot even with your router in range.)
 
 To use the hotspot and your own network together, connect the SynLink to your network over Ethernet.
 
