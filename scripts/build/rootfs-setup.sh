@@ -275,6 +275,43 @@ WantedBy=multi-user.target
 EOF
 chroot "$ROOTFS" /bin/bash -c "systemctl enable openastro-ssid"
 
+# --- Saved WiFi before the hotspot at boot ---
+# Both use wlan0, and NetworkManager started the hotspot before it had tried a
+# saved network, so the unit didn't rejoin it after a reboot. See the script.
+install -m 755 "$REPODIR/scripts/build/openastro-hotspot-hold" \
+    "$ROOTFS/usr/local/sbin/openastro-hotspot-hold"
+cat > "$ROOTFS/etc/systemd/system/openastro-hotspot-hold.service" << 'EOF'
+[Unit]
+Description=OpenAstro: hold the hotspot while a saved WiFi network connects
+After=local-fs.target openastro-ssid.service
+Before=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=-/usr/local/sbin/openastro-hotspot-hold prepare
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > "$ROOTFS/etc/systemd/system/openastro-hotspot-release.service" << 'EOF'
+[Unit]
+Description=OpenAstro: start the hotspot if no saved WiFi network connects
+After=NetworkManager.service openastro-hotspot-hold.service
+Wants=NetworkManager.service
+
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/openastro-hotspot-hold release
+ExecStopPost=-/usr/local/sbin/openastro-hotspot-hold unhold
+RuntimeMaxSec=180
+Restart=on-failure
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chroot "$ROOTFS" /bin/bash -c "systemctl enable openastro-hotspot-hold openastro-hotspot-release"
+
 # --- NetworkManager (manages every interface; Ethernet dongles get DHCP) ---
 chroot "$ROOTFS" /bin/bash -c "systemctl enable NetworkManager"
 mkdir -p "$ROOTFS/etc/NetworkManager/conf.d"
@@ -481,17 +518,16 @@ EOF
 chroot "$ROOTFS" /bin/bash -c "systemctl enable openastro-gpt-backup.service" >/dev/null 2>&1
 
 # --- AlpacaBridge (from apt.openastro.net) ---
-# Pinned so a rebuild ships a known version. 7.0.0~beta4 is the first with the
-# SynLink Switch (dew heaters, input voltage, temperature probe) and ships
-# 99-skywatcher-synlink-pwm.rules, so the board needs a beta until 7.0.0 is
-# stable. openastro.list always lists "main" only. While a beta is pinned, a
+# Pinned so a rebuild ships a known version. The board needs 7.0.0 or newer: it
+# has the SynLink Switch (dew heaters, input voltage, temperature probe) and
+# 99-skywatcher-synlink-pwm.rules. openastro.list always lists "main" only. If
+# a beta is pinned (ALPACABRIDGE_VERSION=<ver>~beta<n>), a
 # second source file adds the repo's "beta" component: the file AlpacaBridge's
 # own Stable/Beta switch writes and removes, so its web page shows Beta and
-# choosing Stable works. For a stable-only image: ALPACABRIDGE_VERSION=6.0.1
-# (empty = the newest stable); the beta files are then left out.
+# choosing Stable works. Empty = the newest stable.
 # INSTALL_ALPACABRIDGE=no skips.
 INSTALL_ALPACABRIDGE="${INSTALL_ALPACABRIDGE:-yes}"
-ALPACABRIDGE_VERSION="${ALPACABRIDGE_VERSION-7.0.0~beta5}"
+ALPACABRIDGE_VERSION="${ALPACABRIDGE_VERSION-7.0.0}"
 if [ "$INSTALL_ALPACABRIDGE" = yes ]; then
     echo "Configuring apt.openastro.net repository..."
     repo_ok=0
