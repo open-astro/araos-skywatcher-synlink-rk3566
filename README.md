@@ -4,7 +4,7 @@
 
 Support for the **Sky-Watcher SynLink Universal Astroimaging Controller** (SKU S30125, made by UMa) in AraOS.
 
-> **Status: pre-release.** AraOS (Debian 13, mainline Linux 6.18) runs on the SynLink with Ethernet, WiFi, Bluetooth, the LEDs and the USB-C storage drive working, and AlpacaBridge **7.0.0** (a beta for now) drives the board's dew heaters, input voltage and temperature probe as an Alpaca Switch. The images are published as a [pre-release](https://github.com/open-astro/araos-skywatcher-synlink-rk3566/releases) because AlpacaBridge 7.0 is still in beta; `scripts/install` downloads them for you. To build your own, see [`hardware/synlink-rk3566/mainline/README.md`](hardware/synlink-rk3566/mainline/README.md).
+> **Status: working, tested on hardware.** AraOS (Debian 13, mainline Linux 6.18) runs on the SynLink with Ethernet, WiFi, Bluetooth, the LEDs and the USB-C storage drive working, and AlpacaBridge **7.0.0** drives the board's dew heaters, input voltage and temperature probe as an Alpaca Switch. The images are on the [releases page](https://github.com/open-astro/araos-skywatcher-synlink-rk3566/releases); `scripts/install` downloads them for you. To build your own, see [`hardware/synlink-rk3566/mainline/README.md`](hardware/synlink-rk3566/mainline/README.md).
 >
 > **Back up the stock firmware first.** Sky-Watcher doesn't publish a firmware image you can download, so your own backup is the only way back to stock. `scripts/install` makes one for you if you haven't.
 
@@ -204,6 +204,17 @@ It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and t
 
 After the first boot (about a minute): hostname `openastro`, user **astro / astro** (change it with `passwd`), `ssh astro@openastro.local` over Ethernet (a USB Ethernet adapter in a USB-A port) or the hotspot, and the `SYNLINK` partition shows up read-only over USB-C. AlpacaBridge is at `http://openastro.local:6800`.
 
+### WiFi: hotspot or your network, not both
+
+The SynLink either runs its own hotspot or joins a WiFi network. It has one WiFi radio, which can't do both reliably:
+
+- **Joined to a WiFi network** (2.4 or 5 GHz): the `OpenAstro-XXXX` hotspot is off. Reach the SynLink through that network at `http://openastro.local:6800`.
+- **Hotspot on** (2.4 or 5 GHz, your choice in AlpacaBridge): the SynLink isn't on your WiFi network. Join the hotspot and open `http://172.24.1.1:6800`.
+- **No saved network connects**, for example at a dark site: the hotspot is the fallback and comes back on.
+- **After a restart**, the SynLink can come up on its hotspot even though your network is saved. If `openastro.local` doesn't answer, look for the hotspot, join it and pick your network again in AlpacaBridge.
+
+To use the hotspot and your own network together, connect the SynLink to your network over Ethernet.
+
 > **Installed `v2026.12.21`?** (The installer shows the version it downloads.) Its update channel is set up wrong: do the [quick fix](#fix-the-update-channel-on-v20261221) once after the first boot. Newer images don't need it.
 
 ```
@@ -226,10 +237,10 @@ sudo scripts/install [options]
 
 Open `http://openastro.local:6800`, go to **Server Info** and find **Software Update**. **Update channel** says which AlpacaBridge versions the SynLink is offered (nothing updates until you press **Install Update**):
 
-- **Beta** is how the image comes for now, because the board needs AlpacaBridge 7.0 and that is still in beta.
-- **Stable** gives finished versions only. The SynLink keeps the version it has and moves to 7.0.0 once that is finished. Pick this any time.
+- **Stable** gives finished versions only. Images with AlpacaBridge 7.0.0 come set to this.
+- **Beta** also gives test versions. The images `v2026.12.21` and `v2026.12.27` came with a beta, because 7.0.0 wasn't finished yet. If you have one of them, choose **Stable** to move to the finished 7.0.0 (on `v2026.12.21`, do the fix below first).
 
-Either way you get finished versions of the other OpenAstro programs, such as Ara Server, never their betas. If you want to test those betas too, delete `/etc/apt/preferences.d/openastro-beta.pref` and keep the channel on Beta.
+On `v2026.12.27`, the Beta channel covers AlpacaBridge only: other OpenAstro programs, such as Ara Server, stay on finished versions. If you want to test their betas too, delete `/etc/apt/preferences.d/openastro-beta.pref` and keep the channel on Beta.
 
 ### Fix the update channel on v2026.12.21
 
@@ -248,7 +259,7 @@ sudo apt update
 
 The SynLink is now on Stable, and AlpacaBridge shows it correctly. If that's what you want, you're done.
 
-To keep getting AlpacaBridge betas until 7.0.0 is finished, first run this, so that only AlpacaBridge comes from the beta packages:
+To keep getting AlpacaBridge betas, first run this, so that only AlpacaBridge comes from the beta packages:
 
 ```bash
 sudo tee /etc/apt/preferences.d/openastro-beta.pref > /dev/null << 'EOF'

@@ -481,17 +481,16 @@ EOF
 chroot "$ROOTFS" /bin/bash -c "systemctl enable openastro-gpt-backup.service" >/dev/null 2>&1
 
 # --- AlpacaBridge (from apt.openastro.net) ---
-# Pinned so a rebuild ships a known version. 7.0.0~beta4 is the first with the
-# SynLink Switch (dew heaters, input voltage, temperature probe) and ships
-# 99-skywatcher-synlink-pwm.rules, so the board needs a beta until 7.0.0 is
-# stable. openastro.list always lists "main" only. While a beta is pinned, a
+# Pinned so a rebuild ships a known version. The board needs 7.0.0 or newer: it
+# has the SynLink Switch (dew heaters, input voltage, temperature probe) and
+# 99-skywatcher-synlink-pwm.rules. openastro.list always lists "main" only. If
+# a beta is pinned (ALPACABRIDGE_VERSION=<ver>~beta<n>), a
 # second source file adds the repo's "beta" component: the file AlpacaBridge's
 # own Stable/Beta switch writes and removes, so its web page shows Beta and
-# choosing Stable works. For a stable-only image: ALPACABRIDGE_VERSION=6.0.1
-# (empty = the newest stable); the beta files are then left out.
+# choosing Stable works. Empty = the newest stable.
 # INSTALL_ALPACABRIDGE=no skips.
 INSTALL_ALPACABRIDGE="${INSTALL_ALPACABRIDGE:-yes}"
-ALPACABRIDGE_VERSION="${ALPACABRIDGE_VERSION-7.0.0~beta5}"
+ALPACABRIDGE_VERSION="${ALPACABRIDGE_VERSION-7.0.0}"
 if [ "$INSTALL_ALPACABRIDGE" = yes ]; then
     echo "Configuring apt.openastro.net repository..."
     repo_ok=0

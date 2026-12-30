@@ -1,6 +1,6 @@
 # SynLink: AraOS mainline kernel
 
-> **Status: released as a pre-release** (since `v2026.12.21`), with the AraOS Debian
+> **Status: released** (since `v2026.12.21`), with the AraOS Debian
 > Trixie rootfs, and tested on hardware. The kernel's first boot test
 > (2026-12-19) used the stock Ubuntu rootfs as a harness; see "Boot test" below.
 
@@ -41,10 +41,9 @@ scripts/build/release-assets.sh OUTDIR           # -> openastro-synlink-{boot,ro
 AraOS image into a folder and set `AP6256_FIRMWARE_DIR` to it. Both ways are
 checked against the same sha256.
 
-It installs AlpacaBridge `7.0.0~beta5` from apt.openastro.net's
-`beta` component (`ALPACABRIDGE_VERSION` changes it). `openastro.list` lists only
-`main`; the beta component is added, for AlpacaBridge alone, only while the
-version is a beta.
+It installs AlpacaBridge `7.0.0` from apt.openastro.net
+(`ALPACABRIDGE_VERSION` changes it). `openastro.list` lists only `main`; the
+`beta` component is added, for AlpacaBridge alone, only if the version is a beta.
 `release-assets.sh` makes the files a GitHub release carries, under the
 unversioned names `scripts/install` downloads, and checks each `.xz` unpacks
 to the exact image.
@@ -103,6 +102,7 @@ expected. Rollback: the stock p3 extracted from the UMS capture.
 | USB-A | Cypress hub 04b4:6500 (5 Gb/s) + 04b4:6502, AX88179 USB Ethernet working |
 | USB-C | UDC `fcc00000.usb`, configfs NCM gadget came up |
 | WiFi | brcmfmac, firmware 7.45.96.27 (CLM built in; the clm_blob warning is harmless), scan sees 2.4 + 5 GHz. 5 GHz hotspot on channel 36 works **only with the stock nvram `ccode=DE`**: under `ccode=US` (rev 0) the firmware never beacons on 5 GHz and the hotspot is invisible. The user's country goes to the kernel regdom instead. The hotspot starts on 2.4 GHz channel 6; the user switches to 5 GHz and sets the country in AlpacaBridge |
+| WiFi hotspot + client | **One or the other, by decision.** Tested 2026-12-29 with a virtual `ap0` next to `wlan0`: hotspot on channel 6 with the client on channel 40 made the client drop repeatedly (0 of 50 pings); both on channel 40 was stable (300 of 300 pings), but the hotspot does not follow the client's channel by itself and changing it drops the client for about 15 s. So the image keeps the hotspot on `wlan0`, with no `ap0` |
 | Bluetooth | hci_uart serdev, BCM4345C5 patched, BT 5.0, UP RUNNING |
 
 Fixed along the way (first two boots): USB2 PHY host ports were disabled (hub
