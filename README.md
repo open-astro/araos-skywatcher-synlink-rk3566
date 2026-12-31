@@ -228,7 +228,7 @@ The SynLink has one WiFi radio. It can use either band, but it does one job at a
 
 | | 2.4 GHz | 5 GHz |
 |---|---|---|
-| **Run its own hotspot** | ✅ Yes. It starts this way after installing | ⚠️ Should work after you set your country, but your phone may not see it. [Read this first](#5-ghz-hotspot) |
+| **Run its own hotspot** | ✅ Yes. It starts this way after installing | ✅ Yes, after you [set your country](#5-ghz-hotspot) |
 | **Join your WiFi network** | ⚠️ Should work, not tested yet | ✅ Yes |
 | **Hotspot and your network at the same time** | ❌ No, it isn't reliable | ❌ No, not with one on each band either |
 | **List nearby networks while the hotspot is on** | ✅ Yes | ✅ Yes |
@@ -254,13 +254,12 @@ The SynLink can't see 6 GHz networks. If you have a WiFi 6E or 7 router, use its
 
 ### 5 GHz hotspot
 
-Try this at home first, with a USB Ethernet adapter at hand or your home WiFi saved on the SynLink, so you have another way in.
-
 1. In AlpacaBridge, open **Server Info**, find the **WiFi** card and choose your country, even if you're in the US. AlpacaBridge doesn't allow a 5 GHz hotspot without it.
-2. Choose **5 GHz** for the hotspot.
-3. Look for the hotspot on your phone. If it isn't there, connect over Ethernet, or restart the SynLink so it joins your saved network. Then switch back to 2.4 GHz.
+2. Choose **5 GHz** for the hotspot. Your phone loses the connection for a moment; join the hotspot again.
 
-Why it may not show up: the channel is picked from the hotspot's name and you can't choose it in AlpacaBridge. So far only channel 36 has been checked with a second device. On other channels (40, 44, 149, 153, 157 or 161) the SynLink says the hotspot is on, but nobody has checked that other devices see it.
+The channel is picked from the hotspot's name, and you can't choose it in AlpacaBridge. An iPhone joined on channel 36 and on channel 149, one from each end of the range (2026-12-31).
+
+If a device can't see the hotspot on 5 GHz, it may not support 5 GHz or that channel. Switch back to 2.4 GHz from another device or over Ethernet, or restart the SynLink so it joins your saved network.
 
 ### Hotspot security
 
