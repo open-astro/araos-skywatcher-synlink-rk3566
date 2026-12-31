@@ -197,23 +197,12 @@ sudo scripts/install
 
 It writes two partitions and nothing else: the AraOS kernel to `boot` (p3) and the AraOS Debian system to `rootfs` (p6). U-Boot, the rest of the boot chain, `oem` and your images in `SYNLINK` are left alone, so `scripts/restore-stock` can always put the stock firmware back.
 
-1. It downloads the newest AraOS release from GitHub (pre-releases included) into `images/<tag>/`, checks each file against its sha256 and unpacks it; a second run reuses the download, even offline. `--release TAG` picks a release; `--boot` and `--rootfs` use images you built yourself instead (`../synlink-image/` from `scripts/build/`). Then it sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, on 2.4 GHz channel 6 so every phone and laptop sees it (switch to 5 GHz and set your country in AlpacaBridge). Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
+1. It downloads the newest AraOS release from GitHub (pre-releases included) into `images/<tag>/`, checks each file against its sha256 and unpacks it; a second run reuses the download, even offline. `--release TAG` picks a release; `--boot` and `--rootfs` use images you built yourself instead (`../synlink-image/` from `scripts/build/`). Then it sets up the **WiFi hotspot** in a copy of the rootfs: SSID `OpenAstro-XXXX`, password `12345678`, country US, on 2.4 GHz channel 6 so every phone and laptop sees it (for 5 GHz, see [5 GHz hotspot](#5-ghz-hotspot)). Use `--no-wifi` to skip it, or `OPENASTRO_SSID` / `OPENASTRO_PSK` / `OPENASTRO_COUNTRY` to change it.
 2. It waits for Maskrom ([Step 4](#step-4-put-the-synlink-into-maskrom)) and switches the SynLink to USB disk mode, exactly as the backup does.
 3. **If there's no full backup in `synlink-backup/` yet** and the unit still runs the stock firmware, it backs up everything first, photos and videos included, in the same session (about an hour). An existing backup is never overwritten.
 4. It writes both partitions and reads each one back to verify it, with a percentage and the time left for each pass. When it says **FINISHED**, power-cycle the SynLink.
 
 After the first boot (about a minute): hostname `openastro`, user **astro / astro** (change it with `passwd`), `ssh astro@openastro.local` over Ethernet (a USB Ethernet adapter in a USB-A port) or the hotspot, and the `SYNLINK` partition shows up read-only over USB-C. AlpacaBridge is at `http://openastro.local:6800`.
-
-### WiFi: hotspot or your network, not both
-
-The SynLink either runs its own hotspot or joins a WiFi network. It has one WiFi radio, which can't do both reliably:
-
-- **Joined to a WiFi network** (2.4 or 5 GHz): the `OpenAstro-XXXX` hotspot is off. Reach the SynLink through that network at `http://openastro.local:6800`.
-- **Hotspot on** (2.4 or 5 GHz, your choice in AlpacaBridge): the SynLink isn't on your WiFi network. Join the hotspot and open `http://172.24.1.1:6800`.
-- **No saved network connects**, for example at a dark site: the hotspot is the fallback and comes back on.
-- **After a restart**, the SynLink looks for your saved network for about 30 seconds, then starts the hotspot if it can't join. With a wrong saved password, for example after you change it on your router, this takes about 90 seconds, and AlpacaBridge starts about a minute late. If your router comes on later than that, for example after a power cut, restart the SynLink or join the hotspot and pick your network in AlpacaBridge. (Images up to `v2026.12.27` don't wait and can start on the hotspot even with your router in range.)
-
-To use the hotspot and your own network together, connect the SynLink to your network over Ethernet.
 
 > **Installed `v2026.12.21`?** (The installer shows the version it downloads.) Its update channel is set up wrong: do the [quick fix](#fix-the-update-channel-on-v20261221) once after the first boot. Newer images don't need it.
 
@@ -230,6 +219,51 @@ sudo scripts/install [options]
   --timeout SECS     how long to wait for the device each time (default 600)
   -y, --yes          don't ask for confirmation
 ```
+
+---
+
+## WiFi: what works on 2.4 GHz and 5 GHz
+
+The SynLink has one WiFi radio. It can use either band, but it does one job at a time: run its own hotspot, or join your WiFi network.
+
+| | 2.4 GHz | 5 GHz |
+|---|---|---|
+| **Run its own hotspot** | ✅ Yes. It starts this way after installing | ✅ Yes, after you [set your country](#5-ghz-hotspot) |
+| **Join your WiFi network** | ✅ Yes | ✅ Yes |
+| **Hotspot and your network at the same time** | ❌ No, it isn't reliable | ❌ No, not with one on each band either |
+| **List nearby networks while the hotspot is on** | ✅ Yes | ✅ Yes |
+| **Join a network that only allows WPA3** | ❌ No, set your router to WPA2 | ❌ No, set your router to WPA2 |
+| **WiFi in general** | Reaches farther, slower (72 Mbit/s link in our test) | Shorter reach, faster (390 Mbit/s link in our test, joined to a network) |
+
+✅ works, tested on a real SynLink · ❌ no
+
+The SynLink can't see 6 GHz networks. If you have a WiFi 6E or 7 router, use its 2.4 or 5 GHz network.
+
+**Which one should I use?**
+
+- **At a dark site:** the 2.4 GHz hotspot. It reaches farther, and every phone and laptop can see it.
+- **At home:** join your 5 GHz network if the signal is good where the SynLink sits, otherwise your 2.4 GHz network.
+- **Hotspot and your network together:** connect the SynLink to your network with a USB Ethernet adapter and leave the hotspot on.
+
+### WiFi: hotspot or your network, not both
+
+- **Joined to a WiFi network** (2.4 or 5 GHz): the `OpenAstro-XXXX` hotspot is off. Reach the SynLink through that network at `http://openastro.local:6800`.
+- **Hotspot on** (2.4 or 5 GHz, your choice in AlpacaBridge): the SynLink isn't on your WiFi network. Join the hotspot and open `http://172.24.1.1:6800`.
+- **No saved network connects**, for example at a dark site: the hotspot is the fallback and comes back on.
+- **After a restart**, the SynLink looks for your saved network for about 30 seconds, then starts the hotspot if it can't join. With a wrong saved password, for example after you change it on your router, this takes about 90 seconds, and AlpacaBridge starts about a minute late. If your router comes on later than that, for example after a power cut, restart the SynLink or join the hotspot and pick your network in AlpacaBridge. (Images up to `v2026.12.27` don't wait and can start on the hotspot even with your router in range.)
+
+### 5 GHz hotspot
+
+1. In AlpacaBridge, open **Server Info**, find the **WiFi** card and choose your country, even if you're in the US. AlpacaBridge doesn't allow a 5 GHz hotspot without it.
+2. Choose **5 GHz** for the hotspot. Your phone loses the connection for a moment; join the hotspot again.
+
+The channel is picked from the hotspot's name, and you can't choose it in AlpacaBridge. An iPhone joined on channel 36 and on channel 149, one from each end of the range (2026-12-31).
+
+If a device can't see the hotspot on 5 GHz, it may not support 5 GHz or that channel. Switch back to 2.4 GHz from another device or over Ethernet, or restart the SynLink so it joins your saved network.
+
+### Hotspot security
+
+The hotspot uses WPA2 after installing. In AlpacaBridge 7.0.0, any change to the hotspot (name, password, band, or turning it on or off) makes it accept the older, weaker WPA1 too. AlpacaBridge 7.0.1 will fix this, but it isn't out yet. Once you have it, turn the hotspot off and on once in the **WiFi** card.
 
 ---
 
