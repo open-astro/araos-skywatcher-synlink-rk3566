@@ -229,13 +229,13 @@ The SynLink has one WiFi radio. It can use either band, but it does one job at a
 | | 2.4 GHz | 5 GHz |
 |---|---|---|
 | **Run its own hotspot** | ✅ Yes. It starts this way after installing | ✅ Yes, after you [set your country](#5-ghz-hotspot) |
-| **Join your WiFi network** | ⚠️ Should work, not tested yet | ✅ Yes |
+| **Join your WiFi network** | ✅ Yes | ✅ Yes |
 | **Hotspot and your network at the same time** | ❌ No, it isn't reliable | ❌ No, not with one on each band either |
 | **List nearby networks while the hotspot is on** | ✅ Yes | ✅ Yes |
 | **Join a network that only allows WPA3** | ❌ No, set your router to WPA2 | ❌ No, set your router to WPA2 |
-| **WiFi in general** | Reaches farther, slower | Shorter reach, faster |
+| **WiFi in general** | Reaches farther, slower (72 Mbit/s link in our test) | Shorter reach, faster (390 Mbit/s link in our test, joined to a network) |
 
-✅ works, tested on a real SynLink · ⚠️ should work, not fully tested · ❌ no
+✅ works, tested on a real SynLink · ❌ no
 
 The SynLink can't see 6 GHz networks. If you have a WiFi 6E or 7 router, use its 2.4 or 5 GHz network.
 
