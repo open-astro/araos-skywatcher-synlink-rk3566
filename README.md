@@ -243,16 +243,20 @@ The SynLink can't see 6 GHz networks. If you have a WiFi 6E or 7 router, use its
 
 - **At a dark site:** the 2.4 GHz hotspot. It reaches farther, and every phone and laptop can see it.
 - **At home:** join your 5 GHz network if the signal is good where the SynLink sits, otherwise your 2.4 GHz network.
-- **Hotspot and your network together:** connect the SynLink to your network with a USB Ethernet adapter and leave the hotspot on.
+- **Hotspot and your network together:** connect the SynLink to your network with a USB Ethernet adapter and leave the hotspot on. If you saved a WiFi network before, press **Forget** next to it first. Otherwise the SynLink joins it after a restart and the hotspot stays off.
 
 ### WiFi: hotspot or your network, not both
 
 - **Joined to a WiFi network** (2.4 or 5 GHz): the `OpenAstro-XXXX` hotspot is off. Reach the SynLink through that network at `http://openastro.local:6800`.
 - **Hotspot on** (2.4 or 5 GHz, your choice in AlpacaBridge): the SynLink isn't on your WiFi network. Join the hotspot and open `http://172.24.1.1:6800`.
 - **No saved network connects**, for example at a dark site: the hotspot is the fallback and comes back on.
+- **Don't switch Personal Hotspot off before you join a network.** Joining turns the hotspot off for you, and it can still come back at a dark site. If you switch it off yourself, it stays off, also after a restart, and away from home you then need a USB Ethernet adapter to reach the SynLink.
+- **After a wrong WiFi password**, press **Forget** next to the network before you try again. Otherwise AlpacaBridge uses the same wrong password without asking ([AlpacaBridge #4415](https://github.com/open-astro/AlpacaBridge/issues/4415)).
 - **After a restart**, the SynLink looks for your saved network for about 30 seconds, then starts the hotspot if it can't join. With a wrong saved password, for example after you change it on your router, this takes about 90 seconds, and AlpacaBridge starts about a minute late. If your router comes on later than that, for example after a power cut, restart the SynLink or join the hotspot and pick your network in AlpacaBridge. (Images up to `v2026.12.27` don't wait and can start on the hotspot even with your router in range.)
 
 ### 5 GHz hotspot
+
+**Only change the hotspot's name, password or band while the hotspot is on.** If you change them while the SynLink is joined to a WiFi network, AlpacaBridge saves the hotspot as off. It then stays off, also after a restart, until you turn **Personal Hotspot** on again ([AlpacaBridge #4414](https://github.com/open-astro/AlpacaBridge/issues/4414)).
 
 1. In AlpacaBridge, open **Server Info**, find the **WiFi** card and choose your country, even if you're in the US. AlpacaBridge doesn't allow a 5 GHz hotspot without it.
 2. Choose **5 GHz** for the hotspot. Your phone loses the connection for a moment; join the hotspot again.
@@ -263,7 +267,7 @@ If a device can't see the hotspot on 5 GHz, it may not support 5 GHz or that cha
 
 ### Hotspot security
 
-The hotspot uses WPA2 after installing. In AlpacaBridge 7.0.0, any change to the hotspot (name, password, band, or turning it on or off) makes it accept the older, weaker WPA1 too. AlpacaBridge 7.0.1 will fix this, but it isn't out yet. Once you have it, turn the hotspot off and on once in the **WiFi** card.
+The hotspot uses WPA2 after installing. In AlpacaBridge 7.0.0, any change to the hotspot (name, password, band, or turning it on or off) makes it accept the older, weaker WPA1 too. AlpacaBridge 7.0.1 will fix this, but it isn't out yet. Once you have it, and while the hotspot is on, tap the band you already use under **Personal Hotspot** and confirm, then join the hotspot again. Don't turn the hotspot off while you're connected through it.
 
 ---
 
